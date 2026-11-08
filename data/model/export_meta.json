@@ -1,0 +1,29 @@
+{
+ "minimal_cell_commit": "db048ac",
+ "traced_procid": 1,
+ "procids": "1-1000",
+ "cme_species": 2661,
+ "cme_reactions": 2365,
+ "cme_rates_depending_on_counts": 1434,
+ "ode_species": 146,
+ "ode_reactions": 175,
+ "ode_explicit_parameters": 50,
+ "nodes": 24192,
+ "node_ops": {
+  "const": 2938,
+  "count": 286,
+  "max": 29,
+  "mul": 304,
+  "div": 5307,
+  "pow": 3,
+  "round": 1,
+  "select_gt": 2,
+  "add": 13851,
+  "sub": 1433,
+  "min": 38
+ },
+ "guards_benign": {
+  "le@CME.py:141": 1434
+ },
+ "species_varying_with_procid": 444
+}

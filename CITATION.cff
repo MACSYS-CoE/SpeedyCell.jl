@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use SpeedyCell, please cite it as below."
+title: "SpeedyCell"
+type: software
+version: 0.1.0
+authors:
+  - family-names: Kimpson
+    given-names: Tom
+repository-code: "https://github.com/MACSYS-CoE/SpeedyCell.jl"
+abstract: >-
+  A fast Julia implementation of the hybrid CME-ODE whole-cell model of the minimal
+  bacterium JCVI-syn3A.

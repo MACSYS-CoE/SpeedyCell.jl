@@ -1,0 +1,38 @@
+name = "SpeedyCell"
+uuid = "b28cbef0-4483-4e07-968c-77ab4f3dcf19"
+authors = ["Tom Kimpson"]
+version = "0.1.0"
+
+[deps]
+ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
+DifferentiationInterface = "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63"
+ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
+LinearSolve = "7ed4a6bd-45f5-4d41-b270-4a48e9bafcae"
+OrdinaryDiffEqBDF = "6ad6398a-0878-4a85-9266-38940aa047c8"
+Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
+SciMLBase = "0bca4576-84f4-4d90-8ffe-ffa030f20462"
+SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
+SparseConnectivityTracer = "9f842d2f-2579-4b1d-911e-f412cf18a3f5"
+SparseMatrixColorings = "0a514795-09f3-496d-8182-132a7b665d35"
+
+[compat]
+ADTypes = "1.24.0"
+DifferentiationInterface = "0.7.21"
+ForwardDiff = "1.4.6"
+LinearSolve = "5.18.2"
+OrdinaryDiffEqBDF = "2.4.12"
+Printf = "1"
+SciMLBase = "3.57.0"
+SparseArrays = "1"
+SparseConnectivityTracer = "1.2.4"
+SparseMatrixColorings = "0.4.28"
+Statistics = "1"
+Test = "1"
+julia = "1.11"
+
+[extras]
+Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Statistics", "Test"]

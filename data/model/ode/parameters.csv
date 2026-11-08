@@ -1,0 +1,51 @@
+key,value,name
+M_glc__D_e,40,Glucose concentration in media
+M_arg__L_e,0.1,Arg concentration
+M_asp__L_e,0.1,Asp concentration
+M_gly_e,0.1,Gly concentration
+M_ile__L_e,0.1,Ile concentration
+M_ala__L_e,0.1,Ala concentration
+M_asn__L_e,0.1,Asn concentration
+M_leu__L_e,0.1,Leu concentration
+M_his__L_e,0.1,His concentration
+M_lys__L_e,0.1,Lys concentration
+M_pro__L_e,0.1,Pro concentration
+M_phe__L_e,0.1,Phe concentration
+M_thr__L_e,0.1,Thr concentration
+M_trp__L_e,0.1,Trp concentration
+M_tyr__L_e,0.1,Tyr concentration
+M_val__L_e,0.1,Val concentration
+M_ser__L_e,0.1,Ser concentration
+M_met__L_e,0.1,Met concentration
+M_cys__L_e,0.1,Cys concentration
+M_glu__L_e,0.1,Glu concentration
+M_ktrans,0.00774,K+ transporter
+M_nac_e,0.1,Nicotinate concentration in media
+M_h_e,0.1,Proton Concentration
+M_glyc_e,5.0,Glycerol concentration in media
+r_cell,2.00E-07,Cell radius
+MembVolume,3.68E-28,Membrane Volume
+M_mgtrans,0.00203,Mg2+ transporter
+M_catrans,0.00774,Ca2+ transporter
+M_spetrans,0.00528,Spermine transporter
+M_trans_nac,0.00617,ABC transporter 4
+M_co2_c,0.0234,CO2 Concentration
+M_o2_c,0.1,O2 Concentration
+M_ac_e,0.3,Acetate Concentration
+M_lac__L_e,0.0,Lactate Concentration
+M_pyr_e,0.0,Pyruvate Concentration
+M_Nb_psymTrans_c,0.00024793,Nucleobase Transporter
+M_ade_e,0.15,Nucleobase Media Conc 1
+M_ura_e,0.18,Nucleobase Media Conc 2
+M_gua_e,0.13,Nucleobase Media Conc 3
+M_cytd_e,0.1,Nucleoside Media Conc 1
+M_dcyt_e,0.1,Nucleoside Media Conc 2
+M_adn_e,0.15,Nucleoside Media Conc 3
+M_dad_2_e,0.15,Nucleoside Media Conc 4
+M_gsn_e,0.13,Nucleoside Media Conc 5
+M_dgsn_e,0.13,Nucleoside Media Conc 6
+M_uri_e,0.18,Nucleoside Media Conc 7
+M_duri_e,0.18,Nucleoside Media Conc 8
+M_thymd_e,0.08,Nucleoside Media Conc 9
+M_fa_e,0.1,External concentration (M_fa_e)
+M_chsterol_e,0.1,External concentration (M_chsterol_e)
