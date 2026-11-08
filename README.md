@@ -71,11 +71,13 @@ contain.
 ## Tests
 
 ```bash
-julia --project -e 'using Pkg; Pkg.test(julia_args=["-t", "8"])'
+julia --project -e 'using Pkg; Pkg.test(julia_args=["-t", "8", "--check-bounds=auto"])'
 ```
 
-The suite takes about 3 minutes and runs offline from committed files. It needs threads:
-the serial-versus-threaded ensemble test compares runs across them. It checks:
+`--check-bounds=auto` overrides `Pkg.test`'s default of forced bounds checks, which
+compile the code differently and can change the ODE step's last bits. The suite takes
+about 3 minutes and runs offline from committed files. It needs threads: the
+serial-versus-threaded ensemble test compares runs across them. It checks:
 - the ODE step and the hook against fixtures captured from the reference;
 - the CME rate update against the reference, bit for bit;
 - that a cell cut into restartable segments is bit-identical to one continuous run;
@@ -88,7 +90,7 @@ the serial-versus-threaded ensemble test compares runs across them. It checks:
 with the committed Manifest. Set `SPEEDYCELL_PAPER_ENV=1` to assert it:
 
 ```bash
-SPEEDYCELL_PAPER_ENV=1 julia --project -e 'using Pkg; Pkg.test(julia_args=["-t", "8"])'
+SPEEDYCELL_PAPER_ENV=1 julia --project -e 'using Pkg; Pkg.test(julia_args=["-t", "8", "--check-bounds=auto"])'
 ```
 
 On Julia 1.13 the CME is still bit-identical, but the ODE step differs in the last bits

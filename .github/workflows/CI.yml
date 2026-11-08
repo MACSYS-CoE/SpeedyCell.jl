@@ -32,3 +32,8 @@ jobs:
       - uses: julia-actions/cache@v2
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
+        with:
+          # As users run it: Pkg.test's forced bounds checks and coverage compile the code
+          # differently, which can change the ODE step's last bits.
+          check_bounds: auto
+          coverage: false
