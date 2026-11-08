@@ -22,15 +22,6 @@ using Pkg
 Pkg.add(url="https://github.com/MACSYS-CoE/SpeedyCell.jl")
 ```
 
-To reproduce the environment behind the paper's results exactly, use Julia 1.11, clone
-the repository and instantiate the committed `Manifest.toml`:
-
-```bash
-git clone https://github.com/MACSYS-CoE/SpeedyCell.jl
-cd SpeedyCell.jl
-julia --project -e 'using Pkg; Pkg.instantiate()'
-```
-
 ## Quick start
 
 ```julia
@@ -71,33 +62,18 @@ contain.
 ## Tests
 
 ```bash
-julia --project -e 'using Pkg; Pkg.test(julia_args=["-t", "8", "--check-bounds=auto"])'
+julia --project -e 'using Pkg; Pkg.test(julia_args=["-t", "8"])'
 ```
 
-`--check-bounds=auto` overrides `Pkg.test`'s default of forced bounds checks, which
-compile the code differently and can change the ODE step's last bits. The suite takes
-about 3 minutes and runs offline from committed files. It needs threads: the
-serial-versus-threaded ensemble test compares runs across them. It checks:
+The suite takes a few minutes and runs offline from committed files. It needs threads:
+the serial-versus-threaded ensemble test compares runs across them. It checks:
 - the ODE step and the hook against fixtures captured from the reference;
 - the CME rate update against the reference, bit for bit;
 - that a cell cut into restartable segments is bit-identical to one continuous run;
-- that one 20-minute cell is bit-identical to the same cell in the ensemble behind the
-  paper, in the paper's environment (see below).
+- that an ensemble's cells are the same run serially or across threads;
+- that a 20-minute cell stays within the reference ensemble.
 
 `test/fixtures/README.md` gives the provenance of each fixture.
-
-**Bit-for-bit reproduction** of the paper ensemble holds in its environment: Julia 1.11
-with the committed Manifest. Set `SPEEDYCELL_PAPER_ENV=1` to assert it:
-
-```bash
-SPEEDYCELL_PAPER_ENV=1 julia --project -e 'using Pkg; Pkg.test(julia_args=["-t", "8", "--check-bounds=auto"])'
-```
-
-On Julia 1.13 the CME is still bit-identical, but the ODE step differs in the last bits
-(newer ODE-solver and sparse linear-algebra versions). After enough hooks, a
-cell's trajectory then diverges from the paper's, while staying statistically consistent
-with the reference ensemble, which the tests check on every version. Without the
-variable, the suite reports the comparison but does not assert it.
 
 ## Provenance
 

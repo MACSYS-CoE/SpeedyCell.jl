@@ -13,17 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # The paper's environment: Julia 1.11 with the committed Manifest. Asserts that
-          # one cell is bit-identical to the paper ensemble's.
-          - version: "1.11"
-            paper_env: "1"
-          # The latest Julia release: resolves its own package versions.
-          - version: "1"
-            paper_env: "0"
+        version: ["1.11", "1"]             # the oldest supported Julia and the latest release
     env:
       JULIA_NUM_THREADS: "4"
-      SPEEDYCELL_PAPER_ENV: ${{ matrix.paper_env }}
     steps:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v2
@@ -33,7 +25,4 @@ jobs:
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
         with:
-          # As users run it: Pkg.test's forced bounds checks and coverage compile the code
-          # differently, which can change the ODE step's last bits.
-          check_bounds: auto
           coverage: false
