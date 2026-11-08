@@ -18,7 +18,7 @@ export BlockedMethod, simulate_blocked
 include("rng.jl")
 include("network.jl")
 include("model.jl")
-include("ssa.jl")
+include("blocked.jl")
 include("io.jl")
 
 end
