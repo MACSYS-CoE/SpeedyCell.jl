@@ -5,7 +5,7 @@
 #
 # Runs offline from committed files (data/model/, test/fixtures/).
 # - The Julia ODE fluxes and CME rates at multipliers ≠ 1 equal the exported model's, as
-#   evaluated when the constants were exported (fixtures/params_c_d3.json), to 1e-12
+#   evaluated when the constants were exported (fixtures/params_rates.json), to 1e-12
 #   relative, per flux and per rate.
 # - At multiplier 1 the parameterised path is the published one, bit for bit: every flux,
 #   right-hand side, Jacobian and CME rate at the hook and minute-boundary fixtures, and a
@@ -22,7 +22,7 @@ using SpeedyCell.ODE: CME_NAMES, hook_inputs, RateParams, rhs_params!, flux_para
                       jac!, JAC_PROTOTYPE, K_NAMES, K_DEFAULT, N_REACTIONS
 
 const FIXTURES = joinpath(@__DIR__, "fixtures")
-const FIX = parsefile_json(joinpath(FIXTURES, "params_c_d3.json"))
+const FIX = parsefile_json(joinpath(FIXTURES, "params_rates.json"))
 const HOOKS = parsefile_json(joinpath(FIXTURES, "hooks.json"))
 const MINUTES = parsefile_json(joinpath(FIXTURES, "minutes.json"))
 const RTOL = FIX["rtol"]

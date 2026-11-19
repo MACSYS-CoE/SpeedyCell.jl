@@ -58,4 +58,4 @@ When these files were exported, each named constant at multipliers 0.5 and 2 was
 against the reference's own model builders with that one constant patched, to 1e-12
 relative, and every constant was checked to act somewhere. `test/params.jl` checks that
 SpeedyCell's parameterised path gives the exported rates to 1e-12 at such multipliers
-(`test/fixtures/params_c_d3.json`), and the published model bit for bit at multiplier 1.
+(`test/fixtures/params_rates.json`), and the published model bit for bit at multiplier 1.
