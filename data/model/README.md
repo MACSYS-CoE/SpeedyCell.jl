@@ -99,3 +99,10 @@ other guard aborts the export.
 The hook's rules for exchanging counts and concentrations are code, implemented in
 `SpeedyCell.Cell` and listed in `inventory.md`: the count↔mM conversion, rounding, the cost
 counters, and the surface-area and volume update.
+
+## `params/`: the named kinetic constants
+
+`params/` holds the same model with each named kinetic constant (805 in the ODE, 33 in
+the CME) written as a symbol rather than a number, so that `SpeedyCell.Cell.Params` can
+scale it at run time. The files above are unchanged by it. `params/README.md` describes
+its format and which constants are named.
