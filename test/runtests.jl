@@ -1,5 +1,5 @@
 # The whole suite: the ODE step against the reference's lsoda, the CME (rate updates and
-# restartable segments) and the coupled cell.
+# restartable segments), the coupled cell, the parameterised path and early endings.
 #
 #   julia -t 8 --project -e 'using Pkg; Pkg.test()'      # from the package root
 #
@@ -10,7 +10,7 @@
 using Test
 
 @testset "SpeedyCell" begin
-    for file in ("ode.jl", "cme.jl", "cell.jl")
+    for file in ("ode.jl", "cme.jl", "cell.jl", "params.jl", "early_stop.jl")
         Base.include(Module(Symbol(file)), joinpath(@__DIR__, file))
     end
 end

@@ -11,5 +11,6 @@ export CMECell, counts, rates, update_rates!, run_segment!, run_to_hook!, restar
 
 include("rates.jl")
 include("segment.jl")
+include("params.jl")
 
 end

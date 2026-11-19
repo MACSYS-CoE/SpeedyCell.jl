@@ -41,6 +41,35 @@ model.cme.species                                  # species names, in record or
 The second argument picks one of 1000 initial states. A run is deterministic given that
 state and `seed`. The first call also compiles the code, so expect it to take longer.
 
+## Change the kinetic constants
+
+Any of the model's 838 named kinetic constants (805 in the metabolism, 33 in gene
+expression) can be scaled at run time, without regenerating the model:
+
+```julia
+param_names()                                      # every name, e.g. "PGI.kcatF"
+params = Params(model; multipliers=Dict("PGI.kcatF" => 2.0,
+                                        "MinCell_restart.py:rnaPolKcat" => 0.5))
+run = run_cell(model, 1; seed=1, minutes=20, params=params)
+```
+
+Constants left out keep their published values. With every multiplier at 1 the run is
+identical to the default one. `data/model/params/README.md` explains the names.
+
+## Stop a cell early
+
+`stop` ends a run after any minute: it is called with the minute, the counts and the
+number of 1 s hooks in that minute. `collapse_stop` ends a cell when it collapses. With
+`ode_failure=:record`, a failed metabolism step ends the run instead of throwing:
+
+```julia
+run = run_cell(model, 1; seed=1, minutes=120, params=params,
+               stop=collapse_stop, ode_failure=:record)
+run.stopped, run.failure                           # 0 and nothing if it ran to the end
+```
+
+An ended run's record is the first part of the full run's, unchanged.
+
 ## Run many cells
 
 Start Julia with threads (`julia -t 8`), then:
@@ -49,6 +78,8 @@ Start Julia with threads (`julia -t 8`), then:
 jobs = [(procid, 1) for procid in 1:16]            # (initial state, seed)
 runs, stats = run_cells(model, jobs; minutes=20)
 ```
+
+`run_cells` passes `params`, `stop`, `ode_failure` and `run_cell`'s other keywords to every cell.
 
 ## Test
 

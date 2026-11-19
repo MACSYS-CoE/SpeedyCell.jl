@@ -1,0 +1,147 @@
+kind,source,class,lift,lifted_name,note
+cme_name,rep_restart.py:KDrep,kinetic,yes,rep_restart.py:KDrep,"dNTP Kd, replication"
+cme_name,MinCell_restart.py:rnaPolKd,kinetic,yes,MinCell_restart.py:rnaPolKd,"NTP Kd, transcription"
+cme_name,MinCell_restart.py:kcat,kinetic,yes,MinCell_restart.py:kcat,mRNA degradation kcat (k_deg = kcat/n_tot)
+cme_name,MinCell_restart.py:rnaPolKcat,kinetic,yes,MinCell_restart.py:rnaPolKcat,RNAP kcat; includes the hand-tuned active fraction 187/493
+cme_name,translation_rate_restart.py:riboKd,kinetic,yes,translation_rate_restart.py:riboKd,"aa-tRNA Kd, translation"
+cme_name,translation_rate_restart.py:riboKcat,kinetic,yes,translation_rate_restart.py:riboKcat,ribosome kcat
+cme_name,MinCell_restart.py:rnaPolK0,kinetic,yes,MinCell_restart.py:rnaPolK0,"RNAP K0, transcription"
+cme_name,MinCell_restart.py:rrnaPolKcat,kinetic,yes,MinCell_restart.py:rrnaPolKcat,rRNA transcription kcat
+cme_name,MinCell_restart.py:trnaPolKcat,kinetic,yes,MinCell_restart.py:trnaPolKcat,tRNA transcription kcat
+cme_name,rep_restart.py:K0rep,kinetic,yes,rep_restart.py:K0rep,"DNA pol K0, replication"
+cme_name,rep_restart.py:helicase_removal_rate,kinetic,yes,rep_restart.py:helicase_removal_rate,DnaA/helicase removal rate
+cme_name,rep_restart.py:k_off,kinetic,yes,rep_restart.py:k_off,DnaA unbinding rate
+cme_name,rep_restart.py:kcatrep,kinetic,yes,rep_restart.py:kcatrep,"DNA pol kcat, replication"
+cme_name,translation_rate_restart.py:riboK0,kinetic,yes,translation_rate_restart.py:riboK0,"ribosome K0, translation"
+cme_name,rep_restart.py:NA,physical,no,,Avogadro
+cme_name,MinCell_restart.py:NA,physical,no,,Avogadro
+cme_name,Rxns.py:NA,physical,no,,Avogadro
+cme_name,MinCell_restart.py:avgdr,physical,no,,Avogadro
+cme_name,translation_rate_restart.py:avgdr,physical,no,,Avogadro
+cme_name,rep_restart.py:r_cell,physical,no,,cell radius (geometry)
+cme_name,MinCell_restart.py:r_cell,physical,no,,cell radius (geometry)
+cme_name,translation_rate_restart.py:r_cell,physical,no,,cell radius (geometry)
+cme_name,MinCell_restart.py:defaultPtnCount,structural,no,,default count for proteins absent from proteomics
+cme_name,defMetRxns.py:enzCnts,structural,no,,accumulator initial value
+cme_name,translation_rate_restart.py:NMonoSum,structural,no,,accumulator initial value
+cme_site,MinCell_restart.py:538:51,kinetic,yes,MinCell_restart.py:538:kcat_cap,transcription kcat cap 2*90 (lifted as one constant with :538:53)
+cme_site,MinCell_restart.py:538:53,kinetic,yes,MinCell_restart.py:538:kcat_cap,see :538:51
+cme_site,MinCell_restart.py:538:45,kinetic-degenerate,no,,ptnCount/180 normaliser: only rnaPolKcat/180 matters
+cme_site,MinCell_restart.py:769:21,kinetic,yes,MinCell_restart.py:769:transloc,translocation rate numerator (k_transloc = 50/ptnLen)
+cme_site,MinCell_restart.py:1483:72,kinetic,yes,MinCell_restart.py:1483:72,tRNA charging: synthase + ATP binding (0.01)
+cme_site,MinCell_restart.py:1484:75,kinetic,yes,MinCell_restart.py:1484:75,tRNA charging: synthase-ATP + aa binding (0.01)
+cme_site,MinCell_restart.py:1485:88,kinetic,yes,MinCell_restart.py:1485:88,tRNA charging: tRNA binding (0.1)
+cme_site,MinCell_restart.py:1486:103,kinetic,yes,MinCell_restart.py:1486:103,tRNA charging: charging kcat (30)
+cme_site,MinCell_restart.py:1492:81,kinetic,yes,MinCell_restart.py:1492:81,tRNA charging: charging cost step (100)
+cme_site,MinCell_restart.py:1507:87,kinetic,yes,MinCell_restart.py:1507:87,tRNA charging: Gln tRNA binding (0.1)
+cme_site,MinCell_restart.py:1508:107,kinetic,yes,MinCell_restart.py:1508:107,tRNA charging: Gln charging kcat (30)
+cme_site,MinCell_restart.py:1519:79,kinetic,yes,MinCell_restart.py:1519:79,tRNA charging: GatCAB binding (0.1)
+cme_site,MinCell_restart.py:1520:72,kinetic,yes,MinCell_restart.py:1520:72,tRNA charging: GatCAB + ATP (0.01)
+cme_site,MinCell_restart.py:1521:83,kinetic,yes,MinCell_restart.py:1521:83,tRNA charging: GatCAB + Gln (0.01)
+cme_site,MinCell_restart.py:1522:126,kinetic,yes,MinCell_restart.py:1522:126,tRNA charging: GatCAB amidation kcat (Gln) (30)
+cme_site,MinCell_restart.py:1523:83,kinetic,yes,MinCell_restart.py:1523:83,tRNA charging: GatCAB + Asn (0.001)
+cme_site,MinCell_restart.py:1524:126,kinetic,yes,MinCell_restart.py:1524:126,tRNA charging: GatCAB amidation kcat (Asn) (30)
+cme_site,MinCell_restart.py:1531:81,kinetic,yes,MinCell_restart.py:1531:81,tRNA charging: Gln charging cost step (100)
+cme_site,rep_restart.py:39:13,kinetic,yes,rep_restart.py:39:13,DnaA high-affinity binding 7800
+cme_site,rep_restart.py:40:12,kinetic,yes,rep_restart.py:40:12,DnaA low-affinity binding 35
+cme_site,rep_restart.py:41:11,kinetic,yes,rep_restart.py:41:11,DnaA on-rate 100
+cme_site,translation_rate_restart.py:107:28,kinetic-degenerate,no,,"ribosome loading 0.25, scales riboKcat"
+cme_site,translation_rate_restart.py:107:44,kinetic-degenerate,no,,"0.2, scales riboKcat"
+cme_site,translation_rate_restart.py:111:19,kinetic-degenerate,no,,"0.45, scales riboKcat"
+cme_site,MinCell_restart.py:590:30,kinetic-degenerate,no,,"ribosomal-protein promoter factor 500/180, scales rnaPolKcat"
+cme_site,MinCell_restart.py:590:36,kinetic-degenerate,no,,see :590:30
+cme_site,rep_restart.py:244:14,enzyme-level,no,,DNA pol III copies 35
+cme_site,MinCell_restart.py:462:15,enzyme-level,no,,active RNAP copies 187 (hand-tuned)
+cme_site,translation_rate_restart.py:23:15,enzyme-level,no,,ribosome copies 503
+cme_site,translation_rate_restart.py:103:19,structural,no,,max 15 ribosomes per transcript
+cme_site,rep_restart.py:42:18,structural,no,,k_on/2
+cme_site,rep_restart.py:10:14,physical,no,,sphere volume 4/3
+cme_site,rep_restart.py:10:22,physical,no,,sphere volume 4/3
+cme_site,rep_restart.py:10:38,physical,no,,sphere volume 4/3
+cme_site,MinCell_restart.py:451:18,physical,no,,sphere volume 4/3
+cme_site,MinCell_restart.py:451:26,physical,no,,sphere volume 4/3
+cme_site,MinCell_restart.py:451:42,physical,no,,sphere volume 4/3
+cme_site,translation_rate_restart.py:9:14,physical,no,,sphere volume 4/3
+cme_site,translation_rate_restart.py:9:22,physical,no,,sphere volume 4/3
+cme_site,translation_rate_restart.py:9:38,physical,no,,sphere volume 4/3
+cme_site,rep_restart.py:10:25,unit,no,,unit conversion
+cme_site,rep_restart.py:41:15,unit,no,,unit conversion
+cme_site,rep_restart.py:40:15,unit,no,,unit conversion
+cme_site,rep_restart.py:39:18,unit,no,,unit conversion
+cme_site,MinCell_restart.py:451:29,unit,no,,unit conversion
+cme_site,MinCell_restart.py:460:21,unit,no,,unit conversion
+cme_site,translation_rate_restart.py:9:25,unit,no,,unit conversion
+cme_site,translation_rate_restart.py:16:17,unit,no,,unit conversion
+cme_site,rep_restart.py:13:17,unit,no,,unit conversion
+cme_site,MinCell_restart.py:177:26,unit,no,,unit conversion
+cme_site,Rxns.py:43:22,unit,no,,unit conversion
+cme_site,rep_restart.py:34:22,unit,no,,unit conversion
+cme_site,MinCell_restart.py:175:34,unit,no,,unit conversion
+cme_site,rep_restart.py:32:30,unit,no,,unit conversion
+cme_site,MinCell_restart.py:442:26,structural,no,,"max(1, count) floor"
+cme_site,MinCell_restart.py:443:26,structural,no,,"max(1, count) floor"
+cme_site,MinCell_restart.py:444:26,structural,no,,"max(1, count) floor"
+cme_site,MinCell_restart.py:445:26,structural,no,,"max(1, count) floor"
+cme_site,rep_restart.py:240:23,structural,no,,"max(1, count) floor"
+cme_site,rep_restart.py:241:23,structural,no,,"max(1, count) floor"
+cme_site,rep_restart.py:242:23,structural,no,,"max(1, count) floor"
+cme_site,rep_restart.py:243:23,structural,no,,"max(1, count) floor"
+cme_site,translation_rate_restart.py:89:59,structural,no,,"max(1, count) floor"
+cme_site,translation_rate_restart.py:113:137,structural,no,,"max(1, count) floor"
+cme_site,MinCell_restart.py:564:111,structural,no,,1 in the rate-law form
+cme_site,MinCell_restart.py:619:111,structural,no,,1 in the rate-law form
+cme_site,MinCell_restart.py:693:113,structural,no,,1 in the rate-law form
+cme_site,MinCell_restart.py:741:114,structural,no,,1 in the rate-law form
+cme_site,rep_restart.py:312:98,structural,no,,1 in the rate-law form
+cme_site,rep_restart.py:384:58,structural,no,,1 in the rate-law form
+cme_site,rep_restart.py:479:94,structural,no,,1 in the rate-law form
+cme_site,rep_restart.py:541:54,structural,no,,1 in the rate-law form
+cme_site,rep_restart.py:616:54,structural,no,,1 in the rate-law form
+cme_site,translation_rate_restart.py:113:82,structural,no,,1 in the rate-law form
+cme_site,MinCell_restart.py:564:39,structural,no,,1 in the rate-law form
+cme_site,MinCell_restart.py:619:39,structural,no,,1 in the rate-law form
+cme_site,MinCell_restart.py:693:41,structural,no,,1 in the rate-law form
+cme_site,MinCell_restart.py:741:42,structural,no,,1 in the rate-law form
+cme_site,rep_restart.py:312:39,structural,no,,1 in the rate-law form
+cme_site,rep_restart.py:479:35,structural,no,,1 in the rate-law form
+cme_site,translation_rate_restart.py:113:33,structural,no,,1 in the rate-law form
+cme_site,MinCell_restart.py:564:71,structural,no,,exponent 2 in the rate-law form
+cme_site,MinCell_restart.py:619:71,structural,no,,exponent 2 in the rate-law form
+cme_site,MinCell_restart.py:693:73,structural,no,,exponent 2 in the rate-law form
+cme_site,MinCell_restart.py:741:74,structural,no,,exponent 2 in the rate-law form
+cme_site,rep_restart.py:312:64,structural,no,,exponent 2 in the rate-law form
+cme_site,rep_restart.py:479:60,structural,no,,exponent 2 in the rate-law form
+cme_site,translation_rate_restart.py:113:65,structural,no,,exponent 2 in the rate-law form
+cme_site,translation_rate_restart.py:113:113,structural,no,,exponent 2 in the rate-law form
+untagged,integer,structural,no,,"sequence-derived count (n_tot, base or codon counts)"
+untagged,export.py:35,physical,no,,calc_cell_volume geometry and volume cap (in_out.calcCellVolume)
+untagged,export.py:36,physical,no,,calc_cell_volume geometry and volume cap (in_out.calcCellVolume)
+untagged,export.py:37,physical,no,,calc_cell_volume geometry and volume cap (in_out.calcCellVolume)
+untagged,export.py:38,physical,no,,calc_cell_volume geometry and volume cap (in_out.calcCellVolume)
+ode_key,kcatF,kinetic,yes,<reaction>.kcatF,catalytic rate constant
+ode_key,kcatR,kinetic,yes,<reaction>.kcatR,catalytic rate constant
+ode_key,Kcat_R,kinetic,yes,<reaction>.Kcat_R,catalytic rate constant
+ode_key,KcatR,kinetic,yes,<reaction>.KcatR,catalytic rate constant
+ode_key,Ksub,kinetic,yes,<reaction>.Ksub,catalytic rate constant
+ode_key,Kprod,kinetic,yes,<reaction>.Kprod,catalytic rate constant
+ode_key,Const1,kinetic,yes,<reaction>.Const1,catalytic rate constant
+ode_key,Const2,kinetic,yes,<reaction>.Const2,catalytic rate constant
+ode_key,KmSub1,kinetic,yes,<reaction>.KmSub1,Michaelis constant; scaling alone breaks Haldane (spec D3)
+ode_key,KmSub2,kinetic,yes,<reaction>.KmSub2,Michaelis constant; scaling alone breaks Haldane (spec D3)
+ode_key,KmSub3,kinetic,yes,<reaction>.KmSub3,Michaelis constant; scaling alone breaks Haldane (spec D3)
+ode_key,KmSub4,kinetic,yes,<reaction>.KmSub4,Michaelis constant; scaling alone breaks Haldane (spec D3)
+ode_key,KmSub5,kinetic,yes,<reaction>.KmSub5,Michaelis constant; scaling alone breaks Haldane (spec D3)
+ode_key,KmProd1,kinetic,yes,<reaction>.KmProd1,Michaelis constant; scaling alone breaks Haldane (spec D3)
+ode_key,KmProd2,kinetic,yes,<reaction>.KmProd2,Michaelis constant; scaling alone breaks Haldane (spec D3)
+ode_key,KmProd3,kinetic,yes,<reaction>.KmProd3,Michaelis constant; scaling alone breaks Haldane (spec D3)
+ode_key,KmProd4,kinetic,yes,<reaction>.KmProd4,Michaelis constant; scaling alone breaks Haldane (spec D3)
+ode_key,KmProd5,kinetic,yes,<reaction>.KmProd5,Michaelis constant; scaling alone breaks Haldane (spec D3)
+ode_key,Km1,kinetic,yes,<reaction>.Km1,Michaelis constant; scaling alone breaks Haldane (spec D3)
+ode_key,onoff,switch,no,,"debug on/off switch, always 1"
+ode_key,Sub1,fixed-concentration,no,,concentration written as a number in the rate law
+ode_key,Sub3,fixed-concentration,no,,concentration written as a number in the rate law
+ode_key,Prod4,fixed-concentration,no,,concentration written as a number in the rate law
+ode_key,Subex,fixed-concentration,no,,concentration written as a number in the rate law
+ode_key,Enzyme,enzyme-level,no,,fixed enzyme concentration 0.001 mM
+ode_template,1,structural,no,,1 in the rate-law form
+ode_template,3,physical,no,,sphere surface-to-volume 3/r_cell in diffusion transport

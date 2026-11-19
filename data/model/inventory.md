@@ -113,3 +113,11 @@ These are in `in_out.writeResults` and the hook, and are reimplemented in `Speed
      1.0999999999999999).
    - SpeedyCell reproduces this jitter (`SpeedyCell.Cell.ode_span`). `jitter=false`
      integrates exactly 1 s, for an ablation.
+
+## Named kinetic constants
+
+`params/` names 838 kinetic constants so that each can take a multiplier at run time:
+805 in the ODE (19 odecell parameter keys, such as kcats and Kms, named per reaction as
+`<reaction>.<key>`) and 33 in the CME (14 named assignments and 19 inline literals in the
+reference scripts). With every multiplier at 1 the model is the published one, bit for
+bit. `params/README.md` lists what is named and what is not.

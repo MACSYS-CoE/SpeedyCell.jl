@@ -1,0 +1,27 @@
+{
+ "minimal_cell_commit": "db048ac",
+ "traced_procid": 1,
+ "nodes": 24519,
+ "node_ops": {
+  "add": 13863,
+  "const": 1543,
+  "count": 60,
+  "div": 5507,
+  "max": 29,
+  "min": 250,
+  "mul": 1792,
+  "param": 33,
+  "pow": 6,
+  "round": 1,
+  "select_gt": 2,
+  "sub": 1433
+ },
+ "cme_constants": 33,
+ "ode_constants": 805,
+ "ode_reactions": 175,
+ "cme_reactions": 2365,
+ "guards_benign": {
+  "le@CME.py:141": 2365
+ },
+ "check": "CME rate roots bit-equal to data/model/ at multiplier 1 (procid 1 initial counts); ODE node references mapped to published nodes; every ODE rate restores the published rendering"
+}

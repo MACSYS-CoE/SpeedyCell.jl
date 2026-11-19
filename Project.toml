@@ -1,7 +1,7 @@
 name = "SpeedyCell"
 uuid = "b28cbef0-4483-4e07-968c-77ab4f3dcf19"
 authors = ["Tom Kimpson"]
-version = "0.1.0"
+version = "0.2.0"
 
 [deps]
 ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
@@ -20,6 +20,7 @@ ADTypes = "1.24.0"
 DifferentiationInterface = "0.7.21"
 ForwardDiff = "1.4.6"
 LinearSolve = "5.18.2"
+Logging = "1"
 OrdinaryDiffEqBDF = "2.4.12"
 Printf = "1"
 SciMLBase = "3.57.0"
@@ -31,8 +32,9 @@ Test = "1"
 julia = "1.11"
 
 [extras]
+Logging = "56ddb016-857b-54e1-b83d-db4d58db5568"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Statistics", "Test"]
+test = ["Logging", "Statistics", "Test"]
