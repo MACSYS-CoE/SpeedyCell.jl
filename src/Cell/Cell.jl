@@ -20,7 +20,7 @@ import SciMLBase
 
 export WriteBack, writeback!, lipid_sa!, cell_volume, ode_span, ode_step, ode_solve
 export CellModel, initial_counts, CellRun, Timings, measured, run_cell, PRECISIONS
-export Params, param_names, param_defaults
+export Params, param_names, param_defaults, collapse_stop
 export CellStat, run_cells, model_copies, same_output, output_digest, current_cpu, numa_node, pin_threads, allowed_cpus
 
 include("writeback.jl")

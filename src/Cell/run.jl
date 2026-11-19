@@ -111,6 +111,14 @@ simulation reads them.
 quantity q (`run_cell`'s `track`: a sum of counts over a species list), over the states
 after each of the minute's hooks and the minute's end (block k). It sees the pools at
 every hook, not only at whole minutes. It is recorded only, and empty without `track`.
+
+`stopped` and `failure` record a run that ended before `minutes`. `stopped` is the
+minute k after which `run_cell`'s `stop` returned true, or 0. `failure` is `(k, retcode)`
+when the ODE step of a hook in simulated minute k failed and `run_cell` had
+`ode_failure=:record`, or `nothing`. Either way `record` holds only the minutes that
+completed (blocks 0 … k for a stop, 0 … k−1 for a failure), the per-minute fields and
+`track_min` cover the same minutes, and `spans` holds every hook that ran, up to the
+failing one; `minutes` stays the number asked for.
 """
 struct CellRun
     procid::Int
@@ -127,6 +135,8 @@ struct CellRun
     minute_events::Vector{UInt64}            # CME events fired in each simulated minute
     negatives::Vector{NTuple{3,Int}}         # (minute, species index, count) of each count < 0 after a hook
     track_min::Matrix{Int64}                 # tracked quantity × simulated minute: smallest per-hook value
+    stopped::Int                             # the minute after which `stop` ended the run, or 0
+    failure::Union{Nothing,Tuple{Int,String}} # (simulated minute, retcode) of a recorded ODE failure
 end
 
 const MAX_NEGATIVES = 1000
@@ -139,7 +149,8 @@ every arm; each rate constant is rounded to `Tprop` after its rule is evaluated.
 const PRECISIONS = (fp64=(Float64, Float64), mixed=(Float32, Float64), fp32=(Float32, Float32))
 
 """
-    run_cell(model, procid; seed, minutes=20, jitter=true, precision=:fp64, track=[], params=nothing) -> CellRun
+    run_cell(model, procid; seed, minutes=20, jitter=true, precision=:fp64, track=[], params=nothing,
+             stop=nothing, ode_failure=:throw) -> CellRun
 
 Simulate one cell from procid's initial counts for `minutes` recorded minutes (blocks
 0 … minutes−1), with Philox key `rng_key(seed, procid)`. With `jitter=false` every hook
@@ -150,11 +161,21 @@ lists, each a quantity (the sum of their counts) whose per-hook minimum is recor
 `track_min`; it does not change the simulation. `params`, a [`Params`](@ref), runs the
 model with its named kinetic constants scaled, on the parameterised path (`nothing`:
 the published path).
+
+`stop` and `ode_failure` end a run early. `stop(k, X, n)` is called after each simulated
+minute k with a copy of that minute's end counts `X` and its hook count `n`; returning
+true ends the run there ([`collapse_stop`](@ref) ends it at collapse). With
+`ode_failure=:record`, a hook whose ODE step fails (a dead cell: `Unstable`) ends the
+run and is recorded in `failure`, instead of throwing (`:throw`, the default). Neither
+changes the minutes that do run: an ended run's `record` is a prefix of the full run's,
+bit for bit.
 """
 function run_cell(m::CellModel, procid::Integer; seed::Integer, minutes::Integer=20, jitter::Bool=true,
                   precision::Symbol=:fp64, track::AbstractVector=Vector{Int}[],
-                  params=nothing)
+                  params=nothing, stop=nothing, ode_failure::Symbol=:throw)
     start = time_ns()
+    ode_failure in (:throw, :record) ||
+        throw(ArgumentError("ode_failure must be :throw or :record, not $ode_failure"))
     params === nothing || params isa Params || throw(ArgumentError("params must be a Params or nothing"))
     hasproperty(PRECISIONS, precision) ||
         throw(ArgumentError("precision must be one of $(keys(PRECISIONS)), not $precision"))
@@ -163,8 +184,8 @@ function run_cell(m::CellModel, procid::Integer; seed::Integer, minutes::Integer
     cme = SSA.Model(m.cme.name, m.cme.net, x0, m.cme.species)
     cell = CMECell(cme, rng_key(seed, procid); Tprop, Tacc)
     trk = Vector{Vector{Int}}(collect.(Int, track))
-    return run_cell!(cell, m, procid, seed, minutes, jitter, start, trk, params)   # a function barrier: cell's and
-                                                                                   # params' types are known inside
+    return run_cell!(cell, m, procid, seed, minutes, jitter, start, trk, params, stop,   # a function barrier: the
+                     ode_failure === :record)                                   # types of cell, params and stop are known inside
 end
 
 # The value of each tracked quantity in counts X, folded into the running minima `col`.
@@ -180,7 +201,8 @@ function track_fold!(col::AbstractVector{Int64}, track::Vector{Vector{Int}}, X)
 end
 
 function run_cell!(cell::CMECell, m::CellModel, procid, seed, minutes, jitter, start::UInt64,
-                   track::Vector{Vector{Int}}=Vector{Int}[], params=nothing)
+                   track::Vector{Vector{Int}}=Vector{Int}[], params=nothing, stop=nothing,
+                   record_failure::Bool=false)
     tm = Timings()
     rules = params === nothing ? cell_rules(m) : cell_rules(params.rules)
     X = counts(cell)
@@ -193,6 +215,7 @@ function run_cell!(cell::CMECell, m::CellModel, procid, seed, minutes, jitter, s
     minute_events = UInt64[]
     negatives = NTuple{3,Int}[]
     track_min = fill(typemax(Int64), length(track), max(minutes - 1, 0))
+    stopped, failure, done = 0, nothing, 0   # done: the last minute that completed
     tm.rebuild += lap(start)
     for k in 1:(minutes - 1)
         minute_start, events_start = time_ns(), cell.nevents
@@ -213,7 +236,17 @@ function run_cell!(cell::CMECell, m::CellModel, procid, seed, minutes, jitter, s
             prob = params === nothing ? make_problem(X, span) : make_problem_params(X, span, params.k)
             tm.ode_setup += lap(tic)
             tic = time_ns()
-            y = ode_solve(prob)
+            if record_failure
+                sol = ode_integrate(prob)
+                if !SciMLBase.successful_retcode(sol)
+                    failure = (k, string(sol.retcode))
+                    tm.ode += lap(tic)
+                    break
+                end
+                y = sol.u[end]
+            else
+                y = ode_solve(prob)
+            end
             tm.ode += lap(tic)
             tic = time_ns()
             writeback!(X, m.wb, y)
@@ -231,6 +264,7 @@ function run_cell!(cell::CMECell, m::CellModel, procid, seed, minutes, jitter, s
             n += 1
             tm.hook_other += lap(tic)
         end
+        failure === nothing || break
         tic = time_ns()
         run_segment!(cell, MINUTE_S)
         tm.cme += lap(tic)
@@ -242,10 +276,19 @@ function run_cell!(cell::CMECell, m::CellModel, procid, seed, minutes, jitter, s
         tm.io += lap(tic)
         push!(minute_wall_s, lap(minute_start))
         push!(minute_events, cell.nevents - events_start)
+        done = k
+        if stop !== nothing && stop(k, copy(X), n)
+            stopped = k
+            break
+        end
     end
     tm.total = lap(start)
+    if done < minutes - 1                    # ended early: keep the minutes that completed
+        record = record[:, 1:(done + 1)]
+        track_min = track_min[:, 1:done]
+    end
     return CellRun(procid, seed, minutes, jitter, record, spans, nhooks, min_count, cell.nevents, tm,
-                   minute_wall_s, minute_events, negatives, track_min)
+                   minute_wall_s, minute_events, negatives, track_min, stopped, failure)
 end
 
 # ---------------------------------------------------------------------------------------
@@ -386,26 +429,56 @@ end
     same_output(a, b) -> Bool
 
 Whether two runs of one cell gave the same output: the same event count, the same counts at every
-recorded minute, and the same hook schedule and smallest count. Exact equality.
+recorded minute, the same hook schedule and smallest count, and the same early ending
+(`stopped`, `failure`). Exact equality.
 """
 same_output(a::CellRun, b::CellRun) =
-    (a.procid, a.seed, a.minutes, a.jitter, a.nevents, a.min_count) ==
-    (b.procid, b.seed, b.minutes, b.jitter, b.nevents, b.min_count) &&
+    (a.procid, a.seed, a.minutes, a.jitter, a.nevents, a.min_count, a.stopped, a.failure) ==
+    (b.procid, b.seed, b.minutes, b.jitter, b.nevents, b.min_count, b.stopped, b.failure) &&
     a.record == b.record && a.spans == b.spans && a.hooks_per_minute == b.hooks_per_minute
 
 """
     output_digest(run) -> UInt64
 
 A 64-bit FNV-1a digest of everything [`same_output`](@ref) compares, over every byte
-(Base's `hash` samples large arrays), so that runs can be compared across processes.
+(Base's `hash` samples large arrays), so that runs can be compared across processes. A
+run that ended early (`stopped` or `failure`) also mixes those in; a run that did not
+hashes exactly as before they existed, so digests recorded earlier stay valid.
 """
 function output_digest(r::CellRun)
     h = 0xcbf29ce484222325
     for v in (Int64[r.procid, r.seed, r.minutes, r.jitter, r.min_count], UInt64[r.nevents], r.record, r.spans,
               Int64.(r.hooks_per_minute))
-        for b in reinterpret(UInt8, vec(v))
-            h = (h ⊻ b) * 0x00000100000001b3
-        end
+        h = fnv1a(h, reinterpret(UInt8, vec(v)))
+    end
+    if r.stopped != 0 || r.failure !== nothing
+        fk, fr = r.failure === nothing ? (0, "") : r.failure
+        h = fnv1a(h, reinterpret(UInt8, Int64[r.stopped, fk]))
+        h = fnv1a(h, codeunits(fr))
     end
     return h
 end
+
+# FNV-1a over `bytes`, continuing from digest `h`.
+function fnv1a(h::UInt64, bytes)
+    for b in bytes
+        h = (h ⊻ b) * 0x00000100000001b3
+    end
+    return h
+end
+
+"""
+    MIN_HEALTHY_HOOKS
+
+A healthy minute has at least this many hooks (59 or 60). Fewer means seconds with no
+CME event, which a collapsed cell reaches; the first such minute is its collapse time,
+`t_short`. Not exported, so that it cannot clash with a name in a caller's script."""
+const MIN_HEALTHY_HOOKS = 59
+
+"""
+    collapse_stop(k, X, n) -> Bool
+
+A `stop` for [`run_cell`](@ref) that ends a cell at collapse: after the first simulated
+minute with fewer than [`MIN_HEALTHY_HOOKS`](@ref) hooks. The cell's record then ends at
+its collapse minute, `t_short`."""
+collapse_stop(k, X, n) = n < MIN_HEALTHY_HOOKS

@@ -41,7 +41,10 @@ ode_step(X::AbstractVector{<:Integer}, span::Float64) = ode_solve(make_problem(X
 
 """`ode_step`'s integration of an `ODEProblem` from `make_problem`: the final state in mM."""
 function ode_solve(prob)
-    sol = solve(prob, ODE_SOLVER; reltol=ODE_RTOL, abstol=ODE_ATOL, save_everystep=false, save_start=false)
+    sol = ode_integrate(prob)
     SciMLBase.successful_retcode(sol) || error("ODE step failed: $(sol.retcode)")
     return sol.u[end]
 end
+
+"""`ode_solve`'s integration, returning the solution whatever its retcode."""
+ode_integrate(prob) = solve(prob, ODE_SOLVER; reltol=ODE_RTOL, abstol=ODE_ATOL, save_everystep=false, save_start=false)
