@@ -41,8 +41,9 @@ function CellModel(dir::AbstractString=MODEL_DIR)
     CellModel(cme, RateRules(dir, cme.species), WriteBack(cme.species), overrides)
 end
 
-# The model's rate rules with a workspace of the cell's own; the program is shared.
-cell_rules(m::CellModel) = (r = m.rules; RateRules(r.op, r.aptr, r.arg, r.lit, r.roots, similar(r.vals)))
+# Rate rules with a workspace of the cell's own; the program is shared.
+cell_rules(r::RateRules) = RateRules(r.op, r.aptr, r.arg, r.lit, r.roots, similar(r.vals))
+cell_rules(m::CellModel) = cell_rules(m.rules)
 
 """
     initial_counts(model, procid) -> Vector{Int32}
@@ -138,7 +139,7 @@ every arm; each rate constant is rounded to `Tprop` after its rule is evaluated.
 const PRECISIONS = (fp64=(Float64, Float64), mixed=(Float32, Float64), fp32=(Float32, Float32))
 
 """
-    run_cell(model, procid; seed, minutes=20, jitter=true, precision=:fp64, track=[]) -> CellRun
+    run_cell(model, procid; seed, minutes=20, jitter=true, precision=:fp64, track=[], params=nothing) -> CellRun
 
 Simulate one cell from procid's initial counts for `minutes` recorded minutes (blocks
 0 … minutes−1), with Philox key `rng_key(seed, procid)`. With `jitter=false` every hook
@@ -146,11 +147,15 @@ integrates exactly 1 s instead of the reference's span (an ablation). `precision
 the CME's arm, a key of [`PRECISIONS`](@ref): `:fp64` (the default), `:mixed` or
 `:fp32`. `track` is a list of species-index
 lists, each a quantity (the sum of their counts) whose per-hook minimum is recorded in
-`track_min`; it does not change the simulation.
+`track_min`; it does not change the simulation. `params`, a [`Params`](@ref), runs the
+model with its named kinetic constants scaled, on the parameterised path (`nothing`:
+the published path).
 """
 function run_cell(m::CellModel, procid::Integer; seed::Integer, minutes::Integer=20, jitter::Bool=true,
-                  precision::Symbol=:fp64, track::AbstractVector=Vector{Int}[])
+                  precision::Symbol=:fp64, track::AbstractVector=Vector{Int}[],
+                  params=nothing)
     start = time_ns()
+    params === nothing || params isa Params || throw(ArgumentError("params must be a Params or nothing"))
     hasproperty(PRECISIONS, precision) ||
         throw(ArgumentError("precision must be one of $(keys(PRECISIONS)), not $precision"))
     Tprop, Tacc = getproperty(PRECISIONS, precision)
@@ -158,7 +163,8 @@ function run_cell(m::CellModel, procid::Integer; seed::Integer, minutes::Integer
     cme = SSA.Model(m.cme.name, m.cme.net, x0, m.cme.species)
     cell = CMECell(cme, rng_key(seed, procid); Tprop, Tacc)
     trk = Vector{Vector{Int}}(collect.(Int, track))
-    return run_cell!(cell, m, procid, seed, minutes, jitter, start, trk)   # a function barrier: cell's type is known inside
+    return run_cell!(cell, m, procid, seed, minutes, jitter, start, trk, params)   # a function barrier: cell's and
+                                                                                   # params' types are known inside
 end
 
 # The value of each tracked quantity in counts X, folded into the running minima `col`.
@@ -174,9 +180,9 @@ function track_fold!(col::AbstractVector{Int64}, track::Vector{Vector{Int}}, X)
 end
 
 function run_cell!(cell::CMECell, m::CellModel, procid, seed, minutes, jitter, start::UInt64,
-                   track::Vector{Vector{Int}}=Vector{Int}[])
+                   track::Vector{Vector{Int}}=Vector{Int}[], params=nothing)
     tm = Timings()
-    rules = cell_rules(m)
+    rules = params === nothing ? cell_rules(m) : cell_rules(params.rules)
     X = counts(cell)
     record = Matrix{Int32}(undef, length(X), minutes)
     record[:, 1] = X
@@ -204,7 +210,7 @@ function run_cell!(cell::CMECell, m::CellModel, procid, seed, minutes, jitter, s
             t_hook === nothing && break
             tic = time_ns()
             span = jitter ? ode_span(t_hook, old_time) : HOOK_INTERVAL_S
-            prob = make_problem(X, span)
+            prob = params === nothing ? make_problem(X, span) : make_problem_params(X, span, params.k)
             tm.ode_setup += lap(tic)
             tic = time_ns()
             y = ode_solve(prob)

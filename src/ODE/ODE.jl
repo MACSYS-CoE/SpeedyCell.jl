@@ -278,8 +278,8 @@ parse_rate(s) = bind(Meta.parse(replace(s, "**" => "^")))
 const FLUX_EXPRS = [parse_rate(r["rate"]) for r in REACTIONS]
 const FLUX_VARS = [Symbol("V", j) for j in 1:N_REACTIONS]
 
-function rhs_body()
-    body = Expr[:($(FLUX_VARS[j]) = $(FLUX_EXPRS[j])) for j in 1:N_REACTIONS]
+function rhs_body(exprs=FLUX_EXPRS)
+    body = Expr[:($(FLUX_VARS[j]) = $(exprs[j])) for j in 1:N_REACTIONS]
     terms = [Any[] for _ in 1:N_SPECIES]
     for s in STOICH                                  # summed in file order
         push!(terms[SPECIES_SLOT[s["species"]]],
@@ -406,5 +406,7 @@ function make_problem(counts::AbstractVector{<:Integer}, tend::Real)
     f = ODEFunction(rhs!; jac=jac!, jac_prototype=copy(JAC_PROTOTYPE), tgrad=tgrad!)
     ODEProblem(f, y0, (0.0, Float64(tend)), p)
 end
+
+include("params.jl")
 
 end # module
