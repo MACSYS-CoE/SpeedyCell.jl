@@ -4,3 +4,4 @@
 /docs/build/
 LocalPreferences.toml
 /Manifest.toml
+.DS_Store
