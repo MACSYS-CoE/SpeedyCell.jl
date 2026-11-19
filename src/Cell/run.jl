@@ -113,12 +113,15 @@ after each of the minute's hooks and the minute's end (block k). It sees the poo
 every hook, not only at whole minutes. It is recorded only, and empty without `track`.
 
 `stopped` and `failure` record a run that ended before `minutes`. `stopped` is the
-minute k after which `run_cell`'s `stop` returned true, or 0. `failure` is `(k, retcode)`
-when the ODE step of a hook in simulated minute k failed and `run_cell` had
-`ode_failure=:record`, or `nothing`. Either way `record` holds only the minutes that
-completed (blocks 0 … k for a stop, 0 … k−1 for a failure), the per-minute fields and
-`track_min` cover the same minutes, and `spans` holds every hook that ran, up to the
-failing one; `minutes` stays the number asked for.
+minute k after which `run_cell`'s `stop` returned true, or 0. `failure` is `(k, reason)`
+when simulated minute k failed and `run_cell` had `ode_failure=:record`, or `nothing`:
+`reason` is the ODE step's retcode (e.g. `"Unstable"`), `"NonFinite"` for a step that
+succeeded with a non-finite state, `"Overflow"` for a count the write-back cannot hold,
+or `"NonFiniteRates"` for a non-finite CME rate. Either way `record` holds only the
+minutes that completed (blocks 0 … k for a stop, 0 … k−1 for a failure), and the
+per-minute fields, `track_min`, `min_count` and `negatives` cover the same minutes;
+`spans` holds every hook that ran, up to the failing one; `minutes` stays the number
+asked for.
 """
 struct CellRun
     procid::Int
@@ -165,8 +168,11 @@ the published path).
 `stop` and `ode_failure` end a run early. `stop(k, X, n)` is called after each simulated
 minute k with a copy of that minute's end counts `X` and its hook count `n`; returning
 true ends the run there ([`collapse_stop`](@ref) ends it at collapse). With
-`ode_failure=:record`, a hook whose ODE step fails (a dead cell: `Unstable`) ends the
-run and is recorded in `failure`, instead of throwing (`:throw`, the default). Neither
+`ode_failure=:record`, a hook whose ODE step fails (a dead cell: `Unstable`), or gives a
+non-finite state or a count that overflows, or a minute whose CME rates are not finite,
+ends the run and is recorded in `failure`, instead of throwing (`:throw`, the default).
+A rate rule that raises (as Python's would: a division by zero, an integer overflow) or a
+propensity that overflows within a minute's SSA still throws. Neither
 changes the minutes that do run: an ended run's `record` is a prefix of the full run's,
 bit for bit.
 """
@@ -223,6 +229,11 @@ function run_cell!(cell::CMECell, m::CellModel, procid, seed, minutes, jitter, s
         k > 1 && restart_clock!(cell)
         update_rates!(cell, rules)
         tm.rebuild += lap(tic)
+        if record_failure && !all(isfinite, rates(cell))
+            failure = (k, "NonFiniteRates")
+            break
+        end
+        min_count0, nneg0 = min_count, length(negatives)   # restored if the minute fails
         old_time = 0.0
         next_hook = HOOK_INTERVAL_S
         n = 0
@@ -244,12 +255,27 @@ function run_cell!(cell::CMECell, m::CellModel, procid, seed, minutes, jitter, s
                     break
                 end
                 y = sol.u[end]
+                if !all(isfinite, y)
+                    failure = (k, "NonFinite")
+                    tm.ode += lap(tic)
+                    break
+                end
             else
                 y = ode_solve(prob)
             end
             tm.ode += lap(tic)
             tic = time_ns()
-            writeback!(X, m.wb, y)
+            if record_failure
+                try
+                    writeback!(X, m.wb, y)
+                catch e
+                    e isa InexactError || rethrow()
+                    failure = (k, "Overflow")    # X is left part-written; the minute is dropped
+                    break
+                end
+            else
+                writeback!(X, m.wb, y)
+            end
             push!(spans, span)
             xmin = Int(minimum(X))
             min_count = min(min_count, xmin)
@@ -264,7 +290,11 @@ function run_cell!(cell::CMECell, m::CellModel, procid, seed, minutes, jitter, s
             n += 1
             tm.hook_other += lap(tic)
         end
-        failure === nothing || break
+        if failure !== nothing                # drop the failed minute's hooks from the minima
+            min_count = min_count0
+            resize!(negatives, nneg0)
+            break
+        end
         tic = time_ns()
         run_segment!(cell, MINUTE_S)
         tm.cme += lap(tic)
@@ -396,14 +426,16 @@ struct CellStat
 end
 
 """
-    run_cells(model, jobs; minutes=20, threaded=true, copies=:shared) -> (runs, stats)
+    run_cells(model, jobs; minutes=20, threaded=true, copies=:shared, kwargs...) -> (runs, stats)
 
 Run one cell per `(procid, seed)` in `jobs`: serially on the calling thread, or with
 `Threads.@threads :dynamic`. `copies` is as
-[`model_copies`](@ref). Returns each job's `CellRun` and `CellStat`, in job order.
+[`model_copies`](@ref). Any other keyword (`params`, `stop`, `ode_failure`, `track`,
+`jitter`, `precision`) is passed to every [`run_cell`](@ref). Returns each job's
+`CellRun` and `CellStat`, in job order.
 """
 function run_cells(m::CellModel, jobs::AbstractVector; minutes::Integer=20, threaded::Bool=true,
-                   copies::Symbol=:shared)
+                   copies::Symbol=:shared, kwargs...)
     models, key = model_copies(m, copies)
     runs = Vector{CellRun}(undef, length(jobs))
     stats = Vector{CellStat}(undef, length(jobs))
@@ -411,7 +443,7 @@ function run_cells(m::CellModel, jobs::AbstractVector; minutes::Integer=20, thre
         mj = get(models, key(), first(values(models)))   # chosen once, at the cell's start;
                                              # an unpinned thread may be on a node without a copy
         cpu0, t0, gc0, b0 = current_cpu(), time(), Base.gc_time_ns(), Base.gc_bytes()
-        runs[j] = run_cell(mj, jobs[j][1]; seed=jobs[j][2], minutes=minutes)
+        runs[j] = run_cell(mj, jobs[j][1]; seed=jobs[j][2], minutes=minutes, kwargs...)
         stats[j] = CellStat(Threads.threadid(), cpu0, current_cpu(), t0, time(),
                             Base.gc_time_ns() - gc0, Base.gc_bytes() - b0)
     end

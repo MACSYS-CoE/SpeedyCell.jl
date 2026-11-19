@@ -121,6 +121,7 @@ end
     @test_throws ErrorException Params(model; multipliers=Dict("PGI.kcatF" => -1.0))
     @test_throws ErrorException Params(model; multipliers=Dict("MinCell_restart.py:rnaPolKcat" => NaN))
     @test_throws ErrorException Params(model; multipliers=Dict("PGI.kcatF" => Inf))
+    @test_throws ErrorException Params(model; multipliers=Dict("PGI.kcatF" => 1e308))   # finite, but the scaled constant is not
     @test_throws ArgumentError run_cell(model, 1; seed=1, minutes=2, params=Dict("PGI.kcatF" => 2.0))
 end
 

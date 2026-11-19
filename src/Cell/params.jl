@@ -10,7 +10,7 @@ const TEMPLATES = Dict{Vector{String},Tuple{RateTemplate,Dict{String,Float64}}}(
 # The parameterised CME program for `m`'s species, compiled on first use and cached,
 # with the CME constants' published values.
 cme_template(m::CellModel) = lock(TEMPLATE_LOCK) do
-    get!(TEMPLATES, m.cme.species) do
+    get!(TEMPLATES, copy(m.cme.species)) do   # a copy: the key must not change under the Dict
         values = cme_constants(PARAMS_DIR)
         (RateTemplate(PARAMS_DIR, m.cme.species, values), values)
     end
@@ -37,7 +37,9 @@ param_defaults() = merge(Dict(zip(K_NAMES, K_DEFAULT)), cme_constants(PARAMS_DIR
 
 A variant of the published model for `run_cell`'s `params`: each named constant (see
 [`param_names`](@ref)) in `multipliers` is multiplied by its value, which must be finite
-and ≥ 0; the rest keep their published values. An unknown name is an error.
+and ≥ 0, as must the scaled constant; the rest keep their published values. An unknown
+name is an error. A multiplier of 0 on a constant the model divides by (a Km, say)
+gives non-finite rates, so the run fails (`run_cell`'s `ode_failure` can record it).
 `Params(model)` is the published model on the parameterised path.
 """
 struct Params
@@ -53,12 +55,13 @@ function Params(m::CellModel; multipliers::AbstractDict{<:AbstractString,<:Real}
     for (n, s) in multipliers
         isfinite(s) && s >= 0 || error("multiplier for $n must be finite and ≥ 0, not $s")   # rates are ≥ 0
         if haskey(K_SLOT, n)
-            k[K_SLOT[n]] *= Float64(s)
+            v = k[K_SLOT[n]] *= Float64(s)
         elseif haskey(values, n)
-            values[n] *= Float64(s)
+            v = values[n] *= Float64(s)
         else
             error("unknown named constant $n (see param_names())")
         end
+        isfinite(v) || error("multiplier $s for $n overflows its constant to $v")
     end
     return Params(Dict{String,Float64}(multipliers), k, RateRules(template, values))
 end

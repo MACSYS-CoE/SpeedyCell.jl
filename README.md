@@ -79,6 +79,8 @@ jobs = [(procid, 1) for procid in 1:16]            # (initial state, seed)
 runs, stats = run_cells(model, jobs; minutes=20)
 ```
 
+`run_cells` passes `params`, `stop`, `ode_failure` and `run_cell`'s other keywords to every cell.
+
 ## Test
 
 ```bash
