@@ -3,6 +3,7 @@ message: "If you use SpeedyCell, please cite it as below."
 title: "SpeedyCell"
 type: software
 version: 0.2.0
+license: MIT
 authors:
   - family-names: Kimpson
     given-names: Tom

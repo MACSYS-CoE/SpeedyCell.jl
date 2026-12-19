@@ -23,6 +23,7 @@ reached by lsoda outputs every 0.1 s, so the span is the first accumulated multi
 1.004 s integrates 0.1 summed ten times (0.9999999999999999), and 1.01 s integrates 1.1.
 """
 function ode_span(time::Float64, old_time::Float64)
+    isfinite(time - old_time) || throw(ArgumentError("hook times must be finite, got ($time, $old_time)"))
     target = max(py_round2(time - old_time), ODE_OUTPUT_STEP)
     t = 0.0
     while t < target && !np_isclose(t, target)
@@ -43,7 +44,9 @@ ode_step(X::AbstractVector{<:Integer}, span::Float64) = ode_solve(make_problem(X
 function ode_solve(prob)
     sol = ode_integrate(prob)
     SciMLBase.successful_retcode(sol) || error("ODE step failed: $(sol.retcode)")
-    return sol.u[end]
+    y = sol.u[end]
+    all(isfinite, y) || error("ODE step produced a non-finite state")
+    return y
 end
 
 """`ode_solve`'s integration, returning the solution whatever its retcode."""

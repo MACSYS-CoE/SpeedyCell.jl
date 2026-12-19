@@ -8,6 +8,7 @@ Nothing is re-exported here: use `using SpeedyCell.Cell`, and so on.
 """
 module SpeedyCell
 
+include("Nodes.jl")
 include("SSA/SSA.jl")
 include("CME/CME.jl")
 include("ODE/ODE.jl")

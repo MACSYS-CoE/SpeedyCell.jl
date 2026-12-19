@@ -1,13 +1,9 @@
 """
     SpeedyCell.SSA
 
-The exact stochastic simulation algorithm (SSA) that the CME runs on: reaction
-networks, the counter-based Philox stream, the Lattice Microbes export reader and the
-blocked direct method on one trajectory.
-
-Copied from LowPrecSSA (Tom Kimpson, at commit cb0abb6), keeping only what SpeedyCell
-uses. The arithmetic is LowPrecSSA's unchanged, so a trajectory is bit-identical to
-that package's `BlockedMethod` trajectory with the same key and precisions.
+The exact stochastic simulation algorithm (SSA) that the CME runs on: mass-action
+reaction networks, the counter-based Philox stream, the Lattice Microbes export reader,
+and the blocked direct method on one trajectory.
 """
 module SSA
 

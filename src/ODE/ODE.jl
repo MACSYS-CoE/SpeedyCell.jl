@@ -10,13 +10,15 @@ export in `data/model/` (format in `data/model/README.md`).
   bound to `u` (species, mM), `p` (the `N__<id>` enzyme concentrations) or a literal
   (the media parameters).
 - The node DAG (`nodes.csv`) is evaluated with the reference's Python semantics
-  (`evaluate_nodes`) once per hook, at the hook's counts, to give `p` and `y0`.
+  (`evaluate_nodes`, using `Nodes`) once per hook, at the hook's counts, to give `p` and
+  `y0`.
 - The Jacobian's sparsity pattern is detected by SparseConnectivityTracer, and the
   Jacobian is computed by colored forward-mode AD (DifferentiationInterface,
   SparseMatrixColorings, ForwardDiff).
 """
 module ODE
 
+using ..Nodes: Op, Num, OPS, CONST, COUNT, MIN, MAX, SELECT_GT, parse_literal, c_pow, gt, nary, unary, binary
 using ADTypes: AutoForwardDiff, AutoSparse
 using DifferentiationInterface: Constant, prepare_jacobian, jacobian!
 using SparseArrays: sparse, nonzeros, rowvals, nzrange
@@ -27,7 +29,9 @@ import ForwardDiff
 
 export N_SPECIES, N_REACTIONS, N_ENZYMES, ODE_IDS, CME_NAMES,
        evaluate_nodes, enzyme_params, initial_state, hook_inputs,
-       rhs!, jac!, JAC_PROTOTYPE, make_problem
+       rhs!, flux!, jac!, JAC_PROTOTYPE, make_problem,
+       RateParams, K_NAMES, K_SLOT, K_DEFAULT,
+       rhs_params!, flux_params!, jac_params!, make_problem_params
 
 const MODEL_DIR = normpath(joinpath(@__DIR__, "..", "..", "data", "model"))
 
@@ -48,7 +52,10 @@ function read_csv(path)
     rows
 end
 
-const CME_NAMES = [r["name"] for r in read_csv(joinpath(MODEL_DIR, "cme", "species.csv"))]
+const CME_ROWS = read_csv(joinpath(MODEL_DIR, "cme", "species.csv"))
+@assert [parse(Int, r["index"]) for r in CME_ROWS] == 1:length(CME_ROWS)
+"""CME species names in Lattice Microbes index order."""
+const CME_NAMES = [r["name"] for r in CME_ROWS]
 const CME_INDEX = Dict(n => i for (i, n) in enumerate(CME_NAMES))
 
 const SPECIES = sort(read_csv(joinpath(MODEL_DIR, "ode", "species.csv")); by=r -> parse(Int, r["index"]))
@@ -56,8 +63,11 @@ const REACTIONS = sort(read_csv(joinpath(MODEL_DIR, "ode", "reactions.csv")); by
 const STOICH = read_csv(joinpath(MODEL_DIR, "ode", "stoichiometry.csv"))       # file order matters
 const PARAMS = read_csv(joinpath(MODEL_DIR, "ode", "parameters.csv"))
 
+"""Number of ODE metabolite species."""
 const N_SPECIES = length(SPECIES)
+"""Number of ODE metabolic reactions."""
 const N_REACTIONS = length(REACTIONS)
+"""ODE species identifiers in state-vector order."""
 const ODE_IDS = [r["id"] for r in SPECIES]
 const INIT_NODES = [parse(Int, r["init_node"]) for r in SPECIES]
 @assert [parse(Int, r["index"]) for r in SPECIES] == 1:N_SPECIES
@@ -65,24 +75,11 @@ const INIT_NODES = [parse(Int, r["init_node"]) for r in SPECIES]
 
 # ------------------------------------------------------------------ the node DAG
 
-# Ops, as in data/model/README.md.
-@enum Op CONST COUNT ADD SUB MUL DIV POW NEG ABS ROUND TRUNC FLOOR FLOORDIV MOD MIN MAX SELECT_GT
-const OPS = Dict("const" => CONST, "count" => COUNT, "add" => ADD, "sub" => SUB, "mul" => MUL,
-                 "div" => DIV, "pow" => POW, "neg" => NEG, "abs" => ABS, "round" => ROUND,
-                 "trunc" => TRUNC, "floor" => FLOOR, "floordiv" => FLOORDIV, "mod" => MOD,
-                 "min" => MIN, "max" => MAX, "select_gt" => SELECT_GT)
-
-"A node value: Python int (exact) or float."
-const NodeVal = Union{Int,Float64}
-
-parse_const(s) = any(occursin(c, lowercase(s)) for c in (".", "e", "inf", "nan")) ?
-                 parse(Float64, s) : parse(Int, s)
-
 function read_nodes()
     rows = read_csv(joinpath(MODEL_DIR, "nodes.csv"))
     ops = Vector{Op}(undef, length(rows))
     args = Vector{Vector{Int}}(undef, length(rows))
-    consts = Vector{NodeVal}(undef, length(rows))     # const value, or CME index for count
+    consts = Vector{Num}(undef, length(rows))     # const value, or CME index for count
     for (i, r) in enumerate(rows)
         parse(Int, r["id"]) == i || error("node ids not 1..n")
         op = OPS[r["op"]]
@@ -90,7 +87,7 @@ function read_nodes()
         args[i] = Int[]
         consts[i] = 0
         if op == CONST
-            consts[i] = parse_const(r["args"])
+            consts[i] = parse_literal(r["args"])
         elseif op == COUNT
             consts[i] = CME_INDEX[r["args"]]
         else
@@ -101,74 +98,6 @@ function read_nodes()
     ops, args, consts
 end
 const NODE_OPS, NODE_ARGS, NODE_CONSTS = read_nodes()
-
-# Python semantics for int/float arithmetic (README: integer arithmetic stays exact,
-# every other combination is Float64). Python ints are unbounded; overflow here throws.
-py_add(a::Int, b::Int) = Base.checked_add(a, b);  py_add(a, b) = Float64(a) + Float64(b)
-py_sub(a::Int, b::Int) = Base.checked_sub(a, b);  py_sub(a, b) = Float64(a) - Float64(b)
-py_mul(a::Int, b::Int) = Base.checked_mul(a, b);  py_mul(a, b) = Float64(a) * Float64(b)
-function py_div(a, b)
-    b == 0 && throw(DivideError())           # Python raises ZeroDivisionError
-    Float64(a) / Float64(b)
-end
-# CPython's float ** float calls the C library's pow(). Julia's own Float64 ^ Float64
-# differs from glibc's in the last bit for about 13% of x^3.0 (the cell-volume node), so
-# call the C library directly: y0 then matches the reference bit for bit. This holds
-# on Linux with glibc, the reference's platform; another libm may differ in the last bit.
-const LIBM = Sys.islinux() ? "libm.so.6" : "libm"
-c_pow(a::Float64, b::Float64) = ccall((:pow, LIBM), Float64, (Float64, Float64), a, b)
-py_pow(a::Int, b::Int) = b >= 0 ? Int(big(a)^b) : c_pow(Float64(a), Float64(b))
-py_pow(a, b) = c_pow(Float64(a), Float64(b))
-py_neg(a::Int) = Base.checked_neg(a);  py_neg(a::Float64) = -a
-py_round(a::Int) = a;  py_round(a::Float64) = round(Int, a)  # half to even
-py_trunc(a::Int) = a;  py_trunc(a::Float64) = trunc(Int, a)
-py_floor(a::Int) = a;  py_floor(a::Float64) = floor(Int, a)
-function py_floordiv(a::Int, b::Int)
-    b == 0 && throw(DivideError())
-    fld(a, b)
-end
-py_floordiv(a, b) = py_divmod(Float64(a), Float64(b))[1]
-function py_mod(a::Int, b::Int)
-    b == 0 && throw(DivideError())
-    mod(a, b)
-end
-py_mod(a, b) = py_divmod(Float64(a), Float64(b))[2]
-"CPython's float_divmod (Objects/floatobject.c)."
-function py_divmod(vx::Float64, wx::Float64)
-    wx == 0 && throw(DivideError())
-    m = rem(vx, wx)                           # C fmod
-    div = (vx - m) / wx
-    if m != 0
-        if (wx < 0) != (m < 0)
-            m += wx
-            div -= 1.0
-        end
-    else
-        m = copysign(0.0, wx)
-    end
-    if div != 0
-        floordiv = floor(div)
-        div - floordiv > 0.5 && (floordiv += 1.0)
-    else
-        floordiv = copysign(0.0, vx / wx)
-    end
-    floordiv, m
-end
-# Python's min/max return the first extreme argument, with its own type.
-function py_min(xs)
-    best = xs[1]
-    for x in xs[2:end]
-        x < best && (best = x)
-    end
-    best
-end
-function py_max(xs)
-    best = xs[1]
-    for x in xs[2:end]
-        x > best && (best = x)
-    end
-    best
-end
 
 "Node ids reachable from `roots`, ascending (which is topological)."
 function reachable(roots)
@@ -184,96 +113,78 @@ function reachable(roots)
 end
 
 """
-    evaluate_nodes(counts, ids) -> Vector{NodeVal}
+    evaluate_nodes(counts, ids=1:length(NODE_OPS)) -> Vector{Union{Int,Float64}}
 
 Evaluate the node DAG with each `count` node bound to `counts` (all CME species, in
 `CME_NAMES` order), returning a vector indexed by node id. Only `ids` (ascending, closed
 under arguments, e.g. from `reachable`) are evaluated.
 """
 function evaluate_nodes(counts::AbstractVector{<:Integer}, ids=1:length(NODE_OPS))
-    length(counts) == length(CME_NAMES) || error("expected $(length(CME_NAMES)) counts")
-    v = Vector{NodeVal}(undef, length(NODE_OPS))
+    length(counts) == length(CME_NAMES) ||
+        throw(DimensionMismatch("expected $(length(CME_NAMES)) counts, got $(length(counts))"))
+    v = Vector{Num}(undef, length(NODE_OPS))
     for i in ids
         op, a = NODE_OPS[i], NODE_ARGS[i]
         v[i] = if op == CONST
             NODE_CONSTS[i]
         elseif op == COUNT
-            Int(counts[NODE_CONSTS[i]])
-        elseif op == ADD
-            py_add(v[a[1]], v[a[2]])
-        elseif op == SUB
-            py_sub(v[a[1]], v[a[2]])
-        elseif op == MUL
-            py_mul(v[a[1]], v[a[2]])
-        elseif op == DIV
-            py_div(v[a[1]], v[a[2]])
-        elseif op == POW
-            py_pow(v[a[1]], v[a[2]])
-        elseif op == NEG
-            py_neg(v[a[1]])
-        elseif op == ABS
-            abs(v[a[1]])
-        elseif op == ROUND
-            py_round(v[a[1]])
-        elseif op == TRUNC
-            py_trunc(v[a[1]])
-        elseif op == FLOOR
-            py_floor(v[a[1]])
-        elseif op == FLOORDIV
-            py_floordiv(v[a[1]], v[a[2]])
-        elseif op == MOD
-            py_mod(v[a[1]], v[a[2]])
-        elseif op == MIN
-            py_min(v[a])
-        elseif op == MAX
-            py_max(v[a])
-        else  # SELECT_GT
-            v[a[1]] > v[a[2]] ? v[a[3]] : v[a[4]]
+            Int(counts[NODE_CONSTS[i]::Int])
+        elseif op == MIN || op == MAX
+            nary(op, v, a)
+        elseif op == SELECT_GT
+            gt(v[a[1]], v[a[2]]) ? v[a[3]] : v[a[4]]
+        elseif length(a) == 1
+            unary(op, v[a[1]])
+        else
+            binary(op, v[a[1]], v[a[2]])
         end
     end
-    v
+    return v
 end
 
 # ------------------------------------------------------------------ generated RHS
 
 const NODE_TOKEN = r"^N__(\d+)$"
+const K_TOKEN = r"^K__(\d+)$"
 const SPECIES_SLOT = Dict(id => i for (i, id) in enumerate(ODE_IDS))
 const PARAM_VALUE = Dict(r["key"] => parse(Float64, r["value"]) for r in PARAMS)
 
 "Enzyme-concentration node ids used by the rates, ascending; `p[k]` is node ENZYME_NODES[k]."
 const ENZYME_NODES = sort(unique(parse(Int, m.captures[1])
                                  for r in REACTIONS for m in eachmatch(r"N__(\d+)", r["rate"])))
+"""Number of enzyme-concentration parameters in the ODE."""
 const N_ENZYMES = length(ENZYME_NODES)
 const ENZYME_SLOT = Dict(id => k for (k, id) in enumerate(ENZYME_NODES))
 const HOOK_NODES = reachable(vcat(ENZYME_NODES, INIT_NODES))
 
-"Bind identifiers to u, p or a literal, and make n-ary + and * left-nested binary calls
-(Python evaluates `a*b*c` as `(a*b)*c`)."
-function bind(ex)
+# Bind identifiers to u, enzyme_expr, optional k_expr, or media literals, and make n-ary
+# + and * left-nested binary calls (Python evaluates `a*b*c` as `(a*b)*c`).
+function bind_expr(ex; enzyme_expr, k_expr=nothing, allow_pow::Bool=true)
     if ex isa Symbol
         s = String(ex)
         haskey(SPECIES_SLOT, s) && return :(u[$(SPECIES_SLOT[s])])
         haskey(PARAM_VALUE, s) && return PARAM_VALUE[s]
         m = match(NODE_TOKEN, s)
-        m === nothing || return :(p[$(ENZYME_SLOT[parse(Int, m.captures[1])])])
+        m === nothing || return enzyme_expr(ENZYME_SLOT[parse(Int, m.captures[1])])
+        if k_expr !== nothing
+            m = match(K_TOKEN, s)
+            m === nothing || return k_expr(parse(Int, m.captures[1]))
+        end
         error("unknown identifier $s in a rate")
     elseif ex isa Expr
         ex.head == :call || error("unexpected expression $(ex) in a rate")
         f = ex.args[1]
         f in (:+, :-, :*, :/, :^) || error("unexpected operator $f in a rate")
-        args = map(bind, ex.args[2:end])
-        out = Expr(:call, f, args[1], args[2:min(2, end)]...)
-        for x in args[3:end]
-            out = Expr(:call, f, out, x)
-        end
-        return out
+        allow_pow || f != :^ || error("an exponent in a parameterised rate: $ex")
+        args = map(a -> bind_expr(a; enzyme_expr, k_expr, allow_pow), ex.args[2:end])
+        return length(args) == 1 ? Expr(:call, f, args[1]) : foldl((a, b) -> Expr(:call, f, a, b), args)
     else
         ex isa Real || error("unexpected literal $(ex) in a rate")
         return ex
     end
 end
 
-parse_rate(s) = bind(Meta.parse(replace(s, "**" => "^")))
+parse_rate(s) = bind_expr(Meta.parse(replace(s, "**" => "^")); enzyme_expr=i -> :(p[$i]))
 
 const FLUX_EXPRS = [parse_rate(r["rate"]) for r in REACTIONS]
 const FLUX_VARS = [Symbol("V", j) for j in 1:N_REACTIONS]
@@ -292,13 +203,18 @@ function rhs_body(exprs=FLUX_EXPRS)
     body
 end
 
-# The fluxes V (mM/s), for the Jacobian: dy/dt = S V.
 @eval function flux!(V, u, p)
     @inbounds begin
         $([:(V[$j] = $(FLUX_EXPRS[j])) for j in 1:N_REACTIONS]...)
     end
     nothing
 end
+@doc """
+    flux!(V, u, p)
+
+In-place metabolic reaction fluxes `V` (mM/s) at metabolite concentrations `u` (mM) and
+enzyme concentrations `p`.
+""" flux!
 
 @eval function rhs!(du, u, p, t)
     @inbounds begin
@@ -306,6 +222,11 @@ end
     end
     nothing
 end
+@doc """
+    rhs!(du, u, p, t)
+
+In-place metabolism ODE right-hand side `du = S * V(u, p)` (autonomous; `t` is unused).
+""" rhs!
 
 # ------------------------------------------------------------------ hook inputs
 
@@ -320,7 +241,11 @@ function hook_inputs(counts::AbstractVector{<:Integer})
     v = evaluate_nodes(counts, HOOK_NODES)
     Float64[v[i] for i in ENZYME_NODES], Float64[v[i] for i in INIT_NODES]
 end
+
+"""Enzyme concentration vector `p` from CME `counts` (see [`hook_inputs`](@ref))."""
 enzyme_params(counts) = hook_inputs(counts)[1]
+
+"""Initial ODE state `y0` (mM) from CME `counts` (see [`hook_inputs`](@ref))."""
 initial_state(counts) = hook_inputs(counts)[2]
 
 # ------------------------------------------------------------------ sparse Jacobian
@@ -365,6 +290,7 @@ const JAC_PROTOTYPE, JAC_DEST, JAC_SRC, JAC_COEF = let
             end for (i, c) in zip(rows, cols)]
     P, dest, src, coef
 end
+@doc "Sparse Jacobian prototype (`S * dV/du` sparsity plus diagonal) for [`jac!`](@ref)." JAC_PROTOTYPE
 
 # jacobian! writes into its preparation (seeds, dual caches, the compressed matrix), so
 # concurrent calls must not share one. Each task gets its own copy of FLUX_JAC_PREP and
@@ -374,25 +300,31 @@ struct FluxJacWork{P,M}
     Jv::M                       # dV/du, FLUX_JAC's pattern
     v::Vector{Float64}          # fluxes (unused output of jacobian!)
 end
+
 flux_jac_work() =
     get!(task_local_storage(), :SpeedyCell_ODE_flux_jac) do
         FluxJacWork(deepcopy(FLUX_JAC_PREP), copy(FLUX_JAC), Vector{Float64}(undef, N_REACTIONS))
     end::FluxJacWork{typeof(FLUX_JAC_PREP),typeof(FLUX_JAC)}
 
-"""
-In-place sparse Jacobian of `rhs!` into `J`, which has `JAC_PROTOTYPE`'s pattern (the
-problem is autonomous, so `t` is unused). Safe to call from concurrent tasks: the AD
-work buffers are per task."""
-function jac!(J, u, p, t)
-    w = flux_jac_work()
-    jacobian!(flux!, w.v, w.Jv, w.prep, AD_BACKEND, u, Constant(p))
+function eval_jac!(J, f!, w::FluxJacWork, u, p)
+    jacobian!(f!, w.v, w.Jv, w.prep, AD_BACKEND, u, Constant(p))
     nz, nzv = nonzeros(J), nonzeros(w.Jv)
     fill!(nz, 0.0)
     @inbounds for t in eachindex(JAC_DEST)
         nz[JAC_DEST[t]] += JAC_COEF[t] * nzv[JAC_SRC[t]]
     end
-    nothing
+    return nothing
 end
+
+"""
+    jac!(J, u, p, t)
+
+In-place sparse Jacobian of [`rhs!`](@ref) into `J`, which has [`JAC_PROTOTYPE`](@ref)'s
+pattern (the problem is autonomous, so `t` is unused). Safe to call from concurrent
+tasks: the AD work buffers are per task.
+"""
+jac!(J, u, p, t) = eval_jac!(J, flux!, flux_jac_work(), u, p)
+
 tgrad!(dT, u, p, t) = fill!(dT, 0.0)
 
 """

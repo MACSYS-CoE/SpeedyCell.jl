@@ -6,6 +6,7 @@
 
 using Test
 Base.include(@__MODULE__, joinpath(@__DIR__, "fixture_json.jl"))   # parsefile_json
+using SpeedyCell: Nodes
 using SpeedyCell.SSA
 using SpeedyCell.CME
 
@@ -201,4 +202,31 @@ const LOWPRECSSA_60S = Dict(
     c = run_segment!(CMECell(model, rng_key(SEED, 0); Tprop, Tacc), SEGMENT_S)
     @test c.nevents == nev
     @test c.t === t
+end
+
+@testset "SSA and CME input validation and edge cases" begin
+    # Negative counts give zero propensity for orders 1, 2 and 3.
+    net = Network([Reaction(reactants=[1 => 1], rate=2.0),
+                   Reaction(reactants=[1 => 2], rate=2.0),
+                   Reaction(reactants=[1 => 3], rate=2.0)], 1)
+    for x in (Int32[-5], Int32[-1], Int32[0])
+        @test all(propensity(net, x, j) == 0.0 for j in 1:3)
+    end
+    # Model constructors accept Int vectors and validate lengths.
+    m = Model("ok", net, [3], ["A"])
+    @test m.x0 == Int32[3]
+    @test_throws ArgumentError Model("bad", net, [1, 2], ["A"])
+    @test_throws ArgumentError Model("bad", net, [1], ["A", "B"])
+    # Non-finite end times and invalid blocksize are rejected.
+    @test_throws ArgumentError simulate_blocked(m, 1; tobs=[1.0, Inf])
+    @test_throws ArgumentError CMECell(m, rng_key(1, 1); blocksize=0)
+    c = CMECell(m, rng_key(1, 1); blocksize=1)
+    @test_throws ArgumentError run_segment!(c, Inf)
+    # Rate evaluation validates lengths before @inbounds.
+    @test_throws DimensionMismatch evaluate_rates!(zeros(nrules(rules) - 1), rules, model.x0)
+    @test_throws DimensionMismatch evaluate_rates!(zeros(nrules(rules)), rules, Int32[])
+    # Case-insensitive float literal parsing in Nodes.
+    @test Nodes.parse_literal("1E-3") === 1e-3
+    @test isnan(Nodes.parse_literal("NaN"))
+    @test isinf(Nodes.parse_literal("Inf"))
 end
