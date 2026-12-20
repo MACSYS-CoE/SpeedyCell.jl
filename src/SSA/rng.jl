@@ -70,4 +70,9 @@ the trajectory keyed by `key`. The waiting-time uniform is never zero.
     return u1, u2
 end
 
+"""
+    rng_key(seed, trajectory) -> NTuple{2,UInt32}
+
+Build a Philox key from a non-negative 32-bit `seed` and `trajectory` identifier.
+"""
 rng_key(seed::Integer, trajectory::Integer) = (UInt32(seed), UInt32(trajectory))

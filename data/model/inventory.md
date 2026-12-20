@@ -56,7 +56,7 @@ are the same for every procid (`reactions.csv`, `rate`). From minute 2 on, the r
 `rate_rules.csv` evaluated at the minute boundary's counts. The topology is identical
 in both builds.
 
-**Initial state.** Across procids 1–200, the initial counts differ in 417 species, all
+**Initial state.** Across procids 1–1000, the initial counts differ in 444 species, all
 from the Poisson initial mRNA draws (`initial_counts.csv`).
 
 ## Reference behaviour reproduced deliberately

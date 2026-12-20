@@ -84,7 +84,7 @@ runs, stats = run_cells(model, jobs; minutes=20)
 ## Test
 
 ```bash
-julia --project -e 'using Pkg; Pkg.test(julia_args=["-t", "8"])'
+julia -t 8 --project -e 'using Pkg; Pkg.test()'
 ```
 
 The suite runs offline in a few minutes. It needs more than one thread.

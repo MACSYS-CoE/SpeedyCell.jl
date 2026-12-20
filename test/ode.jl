@@ -127,4 +127,10 @@ hooks = doc["hooks"]
         end
         @printf("ODE step: max relative error over all hooks %.3g (tolerance %g)\n", overall, AGREE_RTOL)
     end
+
+    @testset "input validation" begin
+        @test_throws DimensionMismatch evaluate_nodes(Int32[])
+        @test_throws DimensionMismatch RateParams(Float64[], copy(K_DEFAULT))
+        @test_throws DimensionMismatch RateParams(ones(N_ENZYMES), Float64[])
+    end
 end

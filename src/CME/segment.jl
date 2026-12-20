@@ -5,8 +5,8 @@
 # and keeps neither the final state nor the counter, so it cannot resume. `CMECell`
 # therefore holds one trajectory's state itself and runs the event loop of
 # `SSA.trajectory!(::BlockedMethod, ...)` on it, reusing its helpers unchanged:
-# `propensity`, `fire!`, `block_sum`, `affected_blocks`, `next_time` and the Philox
-# stream. A segment from the initial state is bit-identical to the continuous
+# `propensity`, `block_sum`, `affected_blocks`, `next_time`, `step_blocked!` and the
+# Philox stream. A segment from the initial state is bit-identical to the continuous
 # `BlockedMethod` trajectory with the same key and precisions (tested).
 #
 # Precision, as `SSA`'s `Tprop` and `Tacc`: the rate constants and the
@@ -28,8 +28,6 @@
 # The CPU-tuned block size for syn3A (≈ √M). It changes the speed, not the law.
 const DEFAULT_BLOCKSIZE = 48
 
-const Row{T} = SSA.OneRow{T,Vector{T}}
-
 """
     CMECell(model, key; blocksize=48, Tprop=Float64, Tacc=Tprop)
 
@@ -44,9 +42,9 @@ Between segments, `counts(cell)` and `rates(cell)` may be modified in place; the
 """
 mutable struct CMECell{Tprop<:AbstractFloat,Tacc<:AbstractFloat,N<:Network{Tprop}}
     const net::N
-    const X::Row{Int32}             # counts
-    const A::Row{Tprop}             # propensities
-    const S::Row{Tacc}              # block sums
+    const X::Vector{Int32}          # counts
+    const A::Vector{Tprop}          # propensities
+    const S::Vector{Tacc}           # block sums
     const bptr::Vector{Int32}       # affected blocks of each reaction
     const blist::Vector{Int32}
     const B::Int32
@@ -61,17 +59,18 @@ end
 
 function CMECell(model::SSA.Model, key::NTuple{2,UInt32}; blocksize::Integer=DEFAULT_BLOCKSIZE,
                  Tprop::Type{<:AbstractFloat}=Float64, Tacc::Type{<:AbstractFloat}=Tprop)
+    blocksize >= 1 || throw(ArgumentError("blocksize must be ≥ 1, not $blocksize"))
     net = with_precision(Tprop, model.net)         # copies the rate constants, rounded to Tprop
     bptr, blist = SSA.affected_blocks(net, blocksize)
     M = nreactions(net)
-    return CMECell{Tprop,Tacc,typeof(net)}(net, SSA.OneRow(copy(model.x0)), SSA.OneRow(zeros(Tprop, M)),
-                                         SSA.OneRow(zeros(Tacc, cld(M, blocksize))), bptr, blist,
-                                         Int32(blocksize), key, 0.0, UInt64(0), UInt64(0), 0.0, copy(model.x0),
-                                         copy(net.rate))
+    return CMECell{Tprop,Tacc,typeof(net)}(net, copy(model.x0), zeros(Tprop, M),
+                                           zeros(Tacc, cld(M, blocksize)), bptr, blist,
+                                           Int32(blocksize), key, 0.0, UInt64(0), UInt64(0), 0.0,
+                                           copy(model.x0), copy(net.rate))
 end
 
 """The cell's counts (`Int32`, species order), live: writes are seen by the next segment."""
-counts(c::CMECell) = c.X.v
+counts(c::CMECell) = c.X
 
 """The cell's rate constants (reaction order), live: writes are seen by the next segment."""
 rates(c::CMECell) = c.net.rate
@@ -87,8 +86,9 @@ update_rates!(c::CMECell, rules::RateRules) = (evaluate_rates!(rates(c), rules, 
 """
     run_segment!(cell, t_end) -> cell
 
-Advance `cell` by exact SSA to time `t_end` (absolute, ≥ the previous segment's end),
-firing every event at or before `t_end`. See the restart rule at the top of this file.
+Advance `cell` by exact SSA to time `t_end` (absolute, finite, ≥ the previous segment's
+end), firing every event at or before `t_end`. See the restart rule at the top of this
+file.
 """
 run_segment!(c::CMECell, t_end::Float64) = (advance!(c, t_end, Inf); c)
 
@@ -118,7 +118,7 @@ the old clock.
 function restart_clock!(c::CMECell)
     c.ctr += 1
     c.t = c.t_end = 0.0
-    copyto!(c.X_end, c.X.v)
+    copyto!(c.X_end, c.X)
     copyto!(c.rate_end, c.net.rate)
     return c
 end
@@ -126,60 +126,33 @@ end
 # The event loop. Fires every event at or before `t_end`, stopping early, just after
 # firing, at the first event at or after `t_stop`. Returns whether it stopped early.
 function advance!(c::CMECell{Tprop,Tacc}, t_end::Float64, t_stop::Float64) where {Tprop,Tacc}
+    isfinite(t_end) || throw(ArgumentError("segment end must be finite, not $t_end"))
     t_end >= c.t_end || throw(ArgumentError("segment end $t_end is before the previous one, $(c.t_end)"))
     X, A, S, net, B = c.X, c.A, c.S, c.net, c.B
-    if X.v != c.X_end || net.rate != c.rate_end
+    if X != c.X_end || net.rate != c.rate_end
         c.ctr += 1                                 # discard the pending draw
         c.t = c.t_end
     end
     t, ev, nev = c.t, c.ctr, c.nevents
     stopped = false
     @inbounds begin
-        M = length(net.kind)
-        nb = size(S, 2)
+        M = nreactions(net)
+        nb = length(S)
         for j in 1:M
-            A[1, j] = SSA.propensity(net, X, 1, j)
+            A[j] = SSA.propensity(net, X, j)
         end
         for b in 1:nb
-            S[1, b] = SSA.block_sum(A, 1, b, B, M, Tacc)
+            S[b] = SSA.block_sum(A, b, B, M, Tacc)
         end
         while true
             a0 = zero(Tacc)
             for b in 1:nb
-                a0 += S[1, b]
+                a0 += S[b]
             end
             isfinite(a0) || error("non-finite total propensity at t = $t")
-            t_next, u2 = SSA.next_time(t, a0, c.key, ev, 1.0)
+            t_next, u2 = SSA.next_time(t, a0, c.key, ev)
             t_next > t_end && break
-            # The two-level selection of `SSA.trajectory!`, with its rounding-shortfall rule.
-            threshold = u2 * a0
-            cum = zero(Tacc)
-            base = zero(Tacc)
-            bsel = 0
-            for b in 1:nb
-                s = S[1, b]
-                if s > zero(Tacc)
-                    bsel = b
-                    base = cum
-                    cum += s
-                    cum > threshold && break
-                end
-            end
-            cum = base
-            jsel = 0
-            for j in ((bsel - 1) * B + 1):min(bsel * B, M)
-                a = Tacc(A[1, j])
-                if a > zero(Tacc)
-                    jsel = j
-                    cum += a
-                    cum > threshold && break
-                end
-            end
-            SSA.fire!(X, A, net, 1, jsel)
-            for p in c.bptr[jsel]:(c.bptr[jsel+1]-Int32(1))
-                b = c.blist[p]
-                S[1, b] = SSA.block_sum(A, 1, b, B, M, Tacc)
-            end
+            SSA.step_blocked!(X, A, S, net, c.bptr, c.blist, a0, u2, B, M, nb)
             t = t_next
             ev += 1
             nev += 1
@@ -190,7 +163,7 @@ function advance!(c::CMECell{Tprop,Tacc}, t_end::Float64, t_stop::Float64) where
         end
     end
     c.t, c.ctr, c.nevents, c.t_end = t, ev, nev, stopped ? t : t_end
-    copyto!(c.X_end, X.v)
+    copyto!(c.X_end, X)
     copyto!(c.rate_end, net.rate)
     return stopped
 end

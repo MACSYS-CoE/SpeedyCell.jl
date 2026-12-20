@@ -19,31 +19,22 @@ struct BlockedMethod
     BlockedMethod(b::Integer) = b >= 1 ? new(b) : throw(ArgumentError("blocksize must be ≥ 1"))
 end
 
-# One trajectory's state seen as a 1 × n matrix, so the helpers (`propensity`, `fire!`,
-# `block_sum`) index it as trajectory 1.
-struct OneRow{T,V<:AbstractVector{T}} <: AbstractMatrix{T}
-    v::V
-end
-Base.size(r::OneRow) = (1, length(r.v))
-Base.@propagate_inbounds Base.getindex(r::OneRow, i::Integer, j::Integer) = r.v[j]
-Base.@propagate_inbounds Base.setindex!(r::OneRow, x, i::Integer, j::Integer) = (r.v[j] = x; r)
-
-# Fire reaction j in trajectory i, then recompute its dependents' propensities.
-Base.@propagate_inbounds function fire!(X, A, net, i, j)
+# Fire reaction j, then recompute its dependents' propensities.
+Base.@propagate_inbounds function fire!(X, A, net, j)
     for p in net.nptr[j]:(net.nptr[j+1]-Int32(1))
-        X[i, net.nspec[p]] += net.ndelta[p]
+        X[net.nspec[p]] += net.ndelta[p]
     end
     for p in net.dptr[j]:(net.dptr[j+1]-Int32(1))
         k = net.dlist[p]
-        A[i, k] = propensity(net, X, i, k)
+        A[k] = propensity(net, X, k)
     end
 end
 
 # Sum of block b's propensities, in order.
-Base.@propagate_inbounds function block_sum(A, i, b, B, M, ::Type{Tacc}) where {Tacc}
+Base.@propagate_inbounds function block_sum(A, b, B, M, ::Type{Tacc}) where {Tacc}
     s = zero(Tacc)
     for j in ((b - 1) * B + 1):min(b * B, M)
-        s += Tacc(A[i, j])
+        s += Tacc(A[j])
     end
     return s
 end
@@ -58,21 +49,57 @@ function affected_blocks(net::Network, blocksize::Integer)
     return csr_ptr(length.(lists)), Int32.(reduce(vcat, lists; init=Int[]))
 end
 
-# The waiting time and the uniforms. Returns (t_next, u2).
-@inline function next_time(t, a0::Tacc, key, ev, tscale) where {Tacc}
+# The waiting time and the channel-choice uniform. Returns (t_next, u2).
+@inline function next_time(t::Float64, a0::Tacc, key, ev::UInt64) where {Tacc}
     if a0 > zero(Tacc)
         u1, u2 = event_uniforms(Tacc, key, ev)
-        return t + tscale * Float64(-log(u1) / a0), u2
+        return t + Float64(-log(u1) / a0), u2
     end
     return Inf, zero(Tacc)
 end
 
-# Write the observed species at every observation time before `t_next` into row `gi`
-# of Y. Returns the next observation index.
-Base.@propagate_inbounds function record_row!(Y, gi, X, obs, tobs, iobs, t_next)
+# Two-level reaction selection, firing, and affected block-sum refresh (with the
+# rounding-shortfall rule: tracking the last positive block/reaction guarantees a valid
+# selection even if floating-point rounding leaves `cum <= threshold`).
+Base.@propagate_inbounds function step_blocked!(X, A, S, net, bptr, blist, a0::Tacc, u2::Tacc,
+                                                B::Int32, M::Int, nb::Int) where {Tacc}
+    threshold = u2 * a0
+    cum = zero(Tacc)
+    base = zero(Tacc)
+    bsel = 0
+    for b in 1:nb
+        s = S[b]
+        if s > zero(Tacc)
+            bsel = b
+            base = cum
+            cum += s
+            cum > threshold && break
+        end
+    end
+    cum = base
+    jsel = 0
+    for j in ((bsel - 1) * B + 1):min(bsel * B, M)
+        a = Tacc(A[j])
+        if a > zero(Tacc)
+            jsel = j
+            cum += a
+            cum > threshold && break
+        end
+    end
+    fire!(X, A, net, jsel)
+    for p in bptr[jsel]:(bptr[jsel+1]-Int32(1))
+        b = blist[p]
+        S[b] = block_sum(A, b, B, M, Tacc)
+    end
+    return nothing
+end
+
+# Write the observed species at every observation time before `t_next` into `Y`.
+# Returns the next observation index.
+Base.@propagate_inbounds function record_cols!(Y, X, obs, tobs, iobs, t_next)
     while iobs <= length(tobs) && tobs[iobs] < t_next
         for q in eachindex(obs)
-            Y[gi, q, iobs] = X[1, obs[q]]
+            Y[q, iobs] = X[obs[q]]
         end
         iobs += 1
     end
@@ -83,17 +110,17 @@ end
 # `tobs`. Returns (events, nonfinite). `CMECell`'s restartable loop (CME/segment.jl) is
 # this loop with its state kept between segments; this one is the continuous run it is
 # tested against.
-function trajectory!(m::BlockedMethod, ws, Y, gi, net, tobs, obs, key, tscale, ::Type{Tacc}) where {Tacc}
+function trajectory!(m::BlockedMethod, ws, Y, net, tobs, obs, key, ::Type{Tacc}) where {Tacc}
     X, A, S, bptr, blist = ws.X, ws.A, ws.S, ws.bptr, ws.blist
     B = Int32(m.blocksize)
     @inbounds begin
-        M = length(net.kind)
-        nb = size(S, 2)
+        M = nreactions(net)
+        nb = length(S)
         for j in 1:M
-            A[1, j] = propensity(net, X, 1, j)
+            A[j] = propensity(net, X, j)
         end
         for b in 1:nb
-            S[1, b] = block_sum(A, 1, b, B, M, Tacc)
+            S[b] = block_sum(A, b, B, M, Tacc)
         end
         t = 0.0
         iobs = 1
@@ -101,40 +128,13 @@ function trajectory!(m::BlockedMethod, ws, Y, gi, net, tobs, obs, key, tscale, :
         while iobs <= length(tobs)
             a0 = zero(Tacc)
             for b in 1:nb
-                a0 += S[1, b]
+                a0 += S[b]
             end
             isfinite(a0) || return ev, true
-            t_next, u2 = next_time(t, a0, key, ev, tscale)
-            iobs = record_row!(Y, gi, X, obs, tobs, iobs, t_next)
+            t_next, u2 = next_time(t, a0, key, ev)
+            iobs = record_cols!(Y, X, obs, tobs, iobs, t_next)
             iobs > length(tobs) && break
-            threshold = u2 * a0
-            cum = zero(Tacc)
-            base = zero(Tacc)
-            bsel = 0
-            for b in 1:nb
-                s = S[1, b]
-                if s > zero(Tacc)
-                    bsel = b
-                    base = cum
-                    cum += s
-                    cum > threshold && break
-                end
-            end
-            cum = base
-            jsel = 0
-            for j in ((bsel - 1) * B + 1):min(bsel * B, M)
-                a = Tacc(A[1, j])
-                if a > zero(Tacc)
-                    jsel = j
-                    cum += a
-                    cum > threshold && break
-                end
-            end
-            fire!(X, A, net, 1, jsel)
-            for p in bptr[jsel]:(bptr[jsel+1]-Int32(1))
-                b = blist[p]
-                S[1, b] = block_sum(A, 1, b, B, M, Tacc)
-            end
+            step_blocked!(X, A, S, net, bptr, blist, a0, u2, B, M, nb)
             t = t_next
             ev += 1
         end
@@ -148,19 +148,20 @@ end
 
 One continuous [`BlockedMethod`](@ref) trajectory of `model` from its initial counts,
 with Philox key `rng_key(seed, trajectory)`, rate constants rounded to `Tprop` and sums
-in `Tacc`. `Y[s, k]` is species `s`'s count at `tobs[k]` (sorted, non-negative).
+in `Tacc`. `Y[s, k]` is species `s`'s count at `tobs[k]` (sorted, finite, non-negative).
 """
 function simulate_blocked(model::Model, blocksize::Integer; tobs, seed::Integer=1, trajectory::Integer=0,
                           Tprop::Type=Float64, Tacc::Type=Tprop)
-    issorted(tobs) && all(>=(0), tobs) || throw(ArgumentError("tobs must be sorted and non-negative"))
+    issorted(tobs) && all(t -> isfinite(t) && t >= 0, tobs) ||
+        throw(ArgumentError("tobs must be sorted, finite and non-negative"))
     method = BlockedMethod(blocksize)
     net = with_precision(Tprop, model.net)
     bptr, blist = affected_blocks(net, blocksize)
     M = nreactions(net)
-    ws = (; X=OneRow(copy(model.x0)), A=OneRow(zeros(Tprop, M)), S=OneRow(zeros(Tacc, cld(M, blocksize))), bptr, blist)
+    ws = (; X=copy(model.x0), A=zeros(Tprop, M), S=zeros(Tacc, cld(M, blocksize)), bptr, blist)
     obs = Int32.(1:length(model.x0))
-    Y = zeros(Int32, 1, length(obs), length(tobs))
-    nev, bad = trajectory!(method, ws, Y, 1, net, Float64.(collect(tobs)), obs, rng_key(seed, trajectory), 1.0, Tacc)
+    Y = zeros(Int32, length(obs), length(tobs))
+    nev, bad = trajectory!(method, ws, Y, net, Float64.(collect(tobs)), obs, rng_key(seed, trajectory), Tacc)
     bad && error("the trajectory stopped on a non-finite a₀ (an overflowed propensity)")
-    return Y[1, :, :], nev
+    return Y, nev
 end

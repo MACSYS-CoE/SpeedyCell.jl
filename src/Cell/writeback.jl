@@ -66,6 +66,7 @@ struct WriteBack
     gdp::Int
     pi::Int
     ppi::Int
+    nspecies::Int
 end
 
 function WriteBack(species::AbstractVector{<:AbstractString})
@@ -80,10 +81,9 @@ function WriteBack(species::AbstractVector{<:AbstractString})
               [(ix(c), ix(m)) for (c, m) in DNTP_COUNTERS],
               [(ix(c), ix(m)) for (c, m) in NMP_COUNTERS],
               [(ix(c), ix(a), ix(b)) for (c, a, b) in AATRNA_COUNTERS],
-              ix("M_atp_c"), ix("M_adp_c"), ix("M_gtp_c"), ix("M_gdp_c"), ix("M_pi_c"), ix("M_ppi_c"))
+              ix("M_atp_c"), ix("M_adp_c"), ix("M_gtp_c"), ix("M_gdp_c"), ix("M_pi_c"), ix("M_ppi_c"),
+              length(species))
 end
-
-c_pow(a::Float64, b::Float64) = ODE.c_pow(a, b)
 
 """
     cell_volume(sa) -> (V, CellV)
@@ -109,6 +109,10 @@ at the pool, with the unpaid remainder carried; then `calcLipidToSA` recomputes 
 surface areas.
 """
 function writeback!(X::AbstractVector{<:Integer}, wb::WriteBack, y::AbstractVector{Float64})
+    length(X) >= wb.nspecies ||
+        throw(DimensionMismatch("counts length $(length(X)) < required $(wb.nspecies)"))
+    length(y) == length(wb.ode_cme) ||
+        throw(DimensionMismatch("ODE state length $(length(y)) ≠ $(length(wb.ode_cme))"))
     V, cellv = cell_volume(X[wb.cellsa])
     @inbounds for (k, i) in enumerate(wb.ode_cme)
         X[i] = round(Int, (y[k] / 1000) * NA * V)
@@ -147,6 +151,8 @@ end
 
 """`calcLipidToSA`: `CellSA_Lip`, `CellSA_Prot` and `CellSA` from the lipid and membrane-protein counts."""
 function lipid_sa!(X::AbstractVector{<:Integer}, wb::WriteBack)
+    length(X) >= wb.nspecies ||
+        throw(DimensionMismatch("counts length $(length(X)) < required $(wb.nspecies)"))
     sa = 0.0
     for (i, a) in wb.lipids
         sa += X[i] * a

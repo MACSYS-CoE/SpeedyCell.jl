@@ -42,7 +42,7 @@ function CellModel(dir::AbstractString=MODEL_DIR)
 end
 
 # Rate rules with a workspace of the cell's own; the program is shared.
-cell_rules(r::RateRules) = RateRules(r.op, r.aptr, r.arg, r.lit, r.roots, similar(r.vals))
+cell_rules(r::RateRules) = RateRules(r.op, r.aptr, r.arg, r.lit, r.roots, similar(r.vals), r.nspecies)
 cell_rules(m::CellModel) = cell_rules(m.rules)
 
 """
@@ -53,7 +53,7 @@ mRNA draws (`cme/initial_counts.csv`) in place.
 """
 function initial_counts(m::CellModel, procid::Integer)
     x = copy(m.cme.x0)
-    procid == 1 || haskey(m.overrides, procid) || error("no initial counts for procid $procid")
+    procid == 1 || haskey(m.overrides, procid) || throw(ArgumentError("no initial counts for procid $procid"))
     for (i, c) in get(m.overrides, procid, Tuple{Int,Int32}[])
         x[i] = c
     end
@@ -120,8 +120,8 @@ succeeded with a non-finite state, `"Overflow"` for a count the write-back canno
 or `"NonFiniteRates"` for a non-finite CME rate. Either way `record` holds only the
 minutes that completed (blocks 0 … k for a stop, 0 … k−1 for a failure), and the
 per-minute fields, `track_min`, `min_count` and `negatives` cover the same minutes;
-`spans` holds every hook that ran, up to the failing one; `minutes` stays the number
-asked for.
+`spans` and `nevents` include the hooks and SSA events that ran up to the failing step;
+`minutes` stays the number asked for.
 """
 struct CellRun
     procid::Int
@@ -180,6 +180,7 @@ function run_cell(m::CellModel, procid::Integer; seed::Integer, minutes::Integer
                   precision::Symbol=:fp64, track::AbstractVector=Vector{Int}[],
                   params=nothing, stop=nothing, ode_failure::Symbol=:throw)
     start = time_ns()
+    minutes >= 1 || throw(ArgumentError("minutes must be ≥ 1, not $minutes"))
     ode_failure in (:throw, :record) ||
         throw(ArgumentError("ode_failure must be :throw or :record, not $ode_failure"))
     params === nothing || params isa Params || throw(ArgumentError("params must be a Params or nothing"))
@@ -190,6 +191,10 @@ function run_cell(m::CellModel, procid::Integer; seed::Integer, minutes::Integer
     cme = SSA.Model(m.cme.name, m.cme.net, x0, m.cme.species)
     cell = CMECell(cme, rng_key(seed, procid); Tprop, Tacc)
     trk = Vector{Vector{Int}}(collect.(Int, track))
+    ns = length(m.cme.species)
+    for g in trk, i in g
+        1 <= i <= ns || throw(ArgumentError("tracked species index $i out of range 1:$ns"))
+    end
     return run_cell!(cell, m, procid, seed, minutes, jitter, start, trk, params, stop,   # a function barrier: the
                      ode_failure === :record)                                   # types of cell, params and stop are known inside
 end
@@ -271,6 +276,7 @@ function run_cell!(cell::CMECell, m::CellModel, procid, seed, minutes, jitter, s
                 catch e
                     e isa InexactError || rethrow()
                     failure = (k, "Overflow")    # X is left part-written; the minute is dropped
+                    tm.hook_other += lap(tic)
                     break
                 end
             else
@@ -347,8 +353,10 @@ Pin Julia thread `i` to `cpus[i]` (`sched_setaffinity` on each thread itself; Li
 Returns the CPU each thread then runs on. GC threads are not pinned.
 """
 function pin_threads(cpus::AbstractVector{<:Integer}=allowed_cpus())
+    Sys.islinux() || error("pin_threads is only supported on Linux")
     nt = Threads.nthreads()
     length(cpus) >= nt || throw(ArgumentError("$nt threads but $(length(cpus)) CPUs"))
+    all(c -> 0 <= c < 1024, @view cpus[1:nt]) || throw(ArgumentError("CPU indices must be in 0:1023"))
     on = zeros(Int, nt)
     Threads.@threads :static for i in 1:nt
         mask = zeros(UInt64, 16)                       # a cpu_set_t of 1024 CPUs
@@ -356,13 +364,14 @@ function pin_threads(cpus::AbstractVector{<:Integer}=allowed_cpus())
         ccall(:sched_setaffinity, Cint, (Cint, Csize_t, Ptr{UInt64}), 0, sizeof(mask), mask) == 0 ||
             error("sched_setaffinity to CPU $(cpus[i]) failed")
         yield()
-        on[Threads.threadid()] = current_cpu()
+        on[i] = current_cpu()
     end
     return on
 end
 
 """The CPUs this process may run on (`Cpus_allowed_list` in /proc/self/status), in order."""
 function allowed_cpus()
+    Sys.islinux() || error("allowed_cpus is only supported on Linux")
     line = only(filter(startswith("Cpus_allowed_list"), readlines("/proc/self/status")))
     cpus = Int[]
     for r in split(strip(split(line, ':')[2]), ',')

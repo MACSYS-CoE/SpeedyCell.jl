@@ -208,3 +208,15 @@ end
     @test any(r.track_min[1, :] .< r.record[ix["M_atp_c"], 2:end])   # hooks see below the minute's end
     @test all(r.track_min[2, :] .>= r.track_min[1, :])
 end
+
+@testset "Cell input validation" begin
+    @test_throws ArgumentError run_cell(model, 1; seed=1, minutes=0)
+    @test_throws ArgumentError run_cell(model, 1; seed=1, minutes=2, track=[[0]])
+    @test_throws ArgumentError run_cell(model, 1; seed=1, minutes=2, track=[[length(sp) + 1]])
+    @test_throws ArgumentError initial_counts(model, 0)
+    @test_throws ArgumentError ode_span(Inf, 0.0)
+    @test_throws ArgumentError ode_span(NaN, 0.0)
+    @test_throws DimensionMismatch writeback!(copy(initial_counts(model, 1)), model.wb, Float64[])
+    @test_throws DimensionMismatch writeback!(Int32[], model.wb, zeros(length(model.wb.ode_cme)))
+    @test_throws DimensionMismatch lipid_sa!(Int32[], model.wb)
+end

@@ -53,15 +53,16 @@ function Params(m::CellModel; multipliers::AbstractDict{<:AbstractString,<:Real}
     k = copy(K_DEFAULT)
     values = copy(cme)
     for (n, s) in multipliers
-        isfinite(s) && s >= 0 || error("multiplier for $n must be finite and ≥ 0, not $s")   # rates are ≥ 0
+        isfinite(s) && s >= 0 ||
+            throw(ArgumentError("multiplier for $n must be finite and ≥ 0, not $s"))   # rates are ≥ 0
         if haskey(K_SLOT, n)
             v = k[K_SLOT[n]] *= Float64(s)
         elseif haskey(values, n)
             v = values[n] *= Float64(s)
         else
-            error("unknown named constant $n (see param_names())")
+            throw(ArgumentError("unknown named constant $n (see param_names())"))
         end
-        isfinite(v) || error("multiplier $s for $n overflows its constant to $v")
+        isfinite(v) || throw(ArgumentError("multiplier $s for $n overflows its constant to $v"))
     end
     return Params(Dict{String,Float64}(multipliers), k, RateRules(template, values))
 end
